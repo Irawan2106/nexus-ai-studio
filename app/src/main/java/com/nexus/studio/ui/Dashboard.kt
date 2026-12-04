@@ -121,7 +121,7 @@ fun DashboardScreen(vm: NexusViewModel, nav: NavHostController) {
                         token.isBlank() -> "Hubungkan GitHub token di Settings untuk mulai build."
                         agents.isEmpty() -> "Semua sistem siap — tambahkan AI agent pertamamu."
                         runningTasks > 0 -> "$runningTasks task sedang berjalan, $enabledAgents agent aktif."
-                        else -> "Semua sistem normal — $projects.size project, $enabledAgents agent aktif."
+                        else -> "Semua sistem normal — ${projects.size} project, $enabledAgents agent aktif."
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = NexusColors.TextSecondary)
