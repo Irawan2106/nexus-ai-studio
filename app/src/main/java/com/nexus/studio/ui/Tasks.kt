@@ -1,12 +1,17 @@
 package com.nexus.studio.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
@@ -56,70 +61,83 @@ fun TasksScreen(vm: NexusViewModel) {
     val agentName = { id: Long -> agents.firstOrNull { it.id == id }?.name ?: "unassigned" }
     val projectName = { id: Long -> projects.firstOrNull { it.id == id }?.name ?: "" }
 
-    Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Task Board", style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.primary)
-                Text("Orkestrasi multi-agent — task paralel dengan dependensi.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            TextButton(onClick = { vm.runReadyTasks() }, enabled = busy != "run-tasks") {
-                Text("▶ Run ready")
-            }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            listOf("" to "Semua", "pending" to "Pending", "running" to "Running",
-                "waiting" to "Waiting", "completed" to "Done", "failed" to "Failed")
-                .forEach { (s, l) ->
-                    FilterChip(filter == s, { filter = s }, label = { Text(l) })
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(vertical = 12.dp),
+    ) {
+        item {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    NexusSectionHeader("Task Board")
+                    Text("Orkestrasi multi-agent — task paralel dengan dependensi.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NexusColors.TextSecondary)
                 }
-        }
-
-        if (notice.isNotBlank()) Text(notice, color = MaterialTheme.colorScheme.tertiary,
-            style = MaterialTheme.typography.bodySmall)
-
-        Button(onClick = { showNew = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("+ Task baru")
-        }
-        AutoPlanCard(vm, agents)
-
-        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (filtered.isEmpty()) {
-                EmptyState("Belum ada task. Buat manual atau pakai Auto-plan.")
+                NexusSecondaryButton("▶ Run ready", { vm.runReadyTasks() },
+                    enabled = busy != "run-tasks")
             }
-            filtered.forEach { t ->
-                NexusCard {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(t.title, fontWeight = FontWeight.SemiBold)
-                            Text("${agentName(t.agentId)} · prio ${t.priority}" +
-                                (projectName(t.projectId).takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") +
-                                if (t.dependsOn.isNotBlank()) " · deps:${t.dependsOn}" else "",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            if (t.progress in 1..99 && t.status == "running") {
-                                Text("progress ${t.progress}%", style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary)
-                            }
-                            Text(taskTime.format(Date(t.createdAt)),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        StatusChip(t.status)
+        }
+
+        item {
+            Row(Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf("" to "Semua", "pending" to "Pending", "running" to "Running",
+                    "waiting" to "Waiting", "completed" to "Done", "failed" to "Failed")
+                    .forEach { (s, l) ->
+                        FilterChip(filter == s, { filter = s }, label = { Text(l) })
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        TextButton(onClick = { detail = t }) { Text("Detail") }
-                        if (t.status in listOf("pending", "assigned", "waiting")) {
-                            TextButton(onClick = { vm.runReadyTasks() }) { Text("Run") }
+            }
+        }
+
+        if (notice.isNotBlank()) item {
+            Text(notice, color = NexusColors.Primary,
+                style = MaterialTheme.typography.bodySmall)
+        }
+
+        item {
+            NexusPrimaryButton("+ Task baru", { showNew = true },
+                modifier = Modifier.fillMaxWidth())
+        }
+        item { AutoPlanCard(vm, agents) }
+
+        if (filtered.isEmpty()) item {
+            NexusEmptyState("Belum ada task. Buat manual atau pakai Auto-plan.")
+        }
+        items(filtered.size) { idx ->
+            val t = filtered[idx]
+            NexusCard {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(t.title, fontWeight = FontWeight.SemiBold,
+                            color = NexusColors.TextPrimary)
+                        Text("${agentName(t.agentId)} · prio ${t.priority}" +
+                            (projectName(t.projectId).takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") +
+                            if (t.dependsOn.isNotBlank()) " · deps:${t.dependsOn}" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NexusColors.TextSecondary)
+                        if (t.progress in 1..99 && t.status == "running") {
+                            Spacer(Modifier.height(6.dp))
+                            NexusProgressBar(t.progress, color = NexusColors.Warning)
+                            Text("progress ${t.progress}%", style = MaterialTheme.typography.labelSmall,
+                                color = NexusColors.Warning)
                         }
-                        TextButton(onClick = { vm.deleteTask(t.id) }) {
-                            Text("Hapus", color = MaterialTheme.colorScheme.error)
-                        }
+                        Text(taskTime.format(Date(t.createdAt)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NexusColors.TextSecondary)
                     }
+                    NexusStatusIndicator(t.status)
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { detail = t }) {
+                        Text("Detail", color = NexusColors.Primary) }
+                    if (t.status in listOf("pending", "assigned", "waiting")) {
+                        TextButton(onClick = { vm.runReadyTasks() }) {
+                            Text("Run", color = NexusColors.Primary) }
+                    }
+                    TextButton(onClick = { vm.deleteTask(t.id) }) {
+                        Text("Hapus", color = NexusColors.Error) }
                 }
             }
         }
@@ -139,7 +157,7 @@ fun TasksScreen(vm: NexusViewModel) {
                     if (t.result.isNotBlank()) {
                         Text("\n--- RESULT ---\n${t.result.take(3000)}",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.tertiary)
+                            color = NexusColors.Success)
                     }
                 }
             },
@@ -160,20 +178,23 @@ private fun AutoPlanCard(vm: NexusViewModel, agents: List<AgentProfile>) {
     val planner = architects.firstOrNull() ?: agents.firstOrNull { it.enabled } ?: return
     var request by remember { mutableStateOf("") }
     val busy by vm.busy.collectAsState()
-    NexusCard {
-        Text("Auto-plan", style = MaterialTheme.typography.titleSmall)
+    NexusCard(accent = NexusColors.Secondary) {
+        NexusSectionHeader("Auto-plan")
         Text("${planner.name} membagi request jadi task paralel.",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant)
+            color = NexusColors.TextSecondary)
+        Spacer(Modifier.height(8.dp))
         OutlinedTextField(request, { request = it },
-            modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
-            placeholder = { Text("cth: File manager dengan SAF, search, dan sort") },
+            modifier = Modifier.fillMaxWidth(),
+            placeholder = { Text("cth: File manager dengan SAF, search, dan sort",
+                color = NexusColors.TextSecondary) },
             maxLines = 3)
-        Button(onClick = { vm.autoPlan(planner.id, request); request = "" },
+        Spacer(Modifier.height(8.dp))
+        NexusPrimaryButton(
+            if (busy == "autoplan") "Planning…" else "Generate tasks",
+            { vm.autoPlan(planner.id, request); request = "" },
             enabled = request.isNotBlank() && busy != "autoplan",
-            modifier = Modifier.fillMaxWidth()) {
-            Text(if (busy == "autoplan") "Planning..." else "Generate tasks")
-        }
+            modifier = Modifier.fillMaxWidth())
     }
 }
 

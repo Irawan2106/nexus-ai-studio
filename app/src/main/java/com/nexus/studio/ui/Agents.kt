@@ -1,24 +1,34 @@
 package com.nexus.studio.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -36,63 +46,53 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.nexus.studio.NexusViewModel
 import com.nexus.studio.data.AgentMessage
 import com.nexus.studio.data.AgentProfile
-import kotlinx.coroutines.launch
+import com.nexus.studio.data.AgentTask
 
 @Composable
 fun AgentsScreen(vm: NexusViewModel, nav: NavHostController) {
     val agents by vm.db.agents().agents().collectAsState(initial = emptyList())
+    val tasks by vm.db.tasks().tasks().collectAsState(initial = emptyList())
+    val enabled = agents.count { it.enabled }
+    val working = agents.count { it.status == "working" }
     var editing by remember { mutableStateOf<AgentProfile?>(null) }
     var showAdd by remember { mutableStateOf(false) }
 
     Scaffold(
         floatingActionButton = {
-            FloatingActionButton(onClick = { showAdd = true }) {
-                Icon(Icons.Default.Add, "Tambah agent")
-            }
+            FloatingActionButton(
+                onClick = { showAdd = true },
+                containerColor = NexusColors.Primary,
+                contentColor = Color(0xFF04222A),
+                shape = RoundedCornerShape(16.dp),
+            ) { Icon(Icons.Default.Add, "Tambah agent") }
         }
     ) { pad ->
         LazyColumn(
-            Modifier.fillMaxSize().padding(pad).padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            Modifier.fillMaxSize().padding(pad).padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(vertical = 12.dp),
         ) {
             item {
-                Text("AI Agent Hub", style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.primary)
-                Text("OpenAI-compatible endpoints. API key disimpan terenkripsi.",
+                NexusSectionHeader("AI Agents")
+                Text("$enabled aktif · $working working — API key terenkripsi.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    color = NexusColors.TextSecondary)
             }
-            if (agents.isEmpty()) item { EmptyState("Belum ada agent. Tap + untuk tambah.") }
+            if (agents.isEmpty()) item {
+                NexusEmptyState("Belum ada agent.\nTap + untuk tambah agent OpenAI-compatible.")
+            }
             items(agents, key = { it.id }) { a ->
-                Card(
-                    Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                ) {
-                    Row(
-                        Modifier.padding(14.dp).fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(a.name, fontWeight = FontWeight.Bold)
-                            Text("${a.role.ifBlank { "agent" }} · ${a.baseUrl} · ${a.model.ifBlank { "default model" }}",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        StatusChip(a.status)
-                        androidx.compose.material3.Switch(
-                            checked = a.enabled,
-                            onCheckedChange = { vm.setAgentEnabled(a.id, it) }
-                        )
-                        TextButton(onClick = { editing = a }) { Text("Edit") }
-                        TextButton(onClick = { nav.navigate("agent/${a.id}") }) { Text("Chat") }
-                    }
-                }
+                val task = tasks.firstOrNull { it.agentId == a.id && it.status == "running" }
+                AgentListCard(vm, a, task, nav) { editing = a }
             }
         }
     }
@@ -110,88 +110,181 @@ fun AgentsScreen(vm: NexusViewModel, nav: NavHostController) {
 }
 
 @Composable
+private fun AgentListCard(
+    vm: NexusViewModel, a: AgentProfile, task: AgentTask?,
+    nav: NavHostController, onEdit: () -> Unit,
+) {
+    NexusCard(accent = if (a.status == "working") NexusColors.Warning else nexusStatus(a.status).second) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(42.dp).clip(CircleShape)
+                    .background(NexusColors.Secondary.copy(alpha = 0.15f))
+                    .border(1.dp, NexusColors.Secondary.copy(alpha = 0.4f), CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(a.name.take(1).uppercase(), color = NexusColors.Secondary,
+                    fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(a.name, style = MaterialTheme.typography.titleMedium,
+                        color = NexusColors.TextPrimary, maxLines = 1)
+                    Spacer(Modifier.width(8.dp))
+                    NexusStatusIndicator(a.status)
+                }
+                Text(
+                    "${a.role.ifBlank { "agent" }} · ${a.model.ifBlank { "default model" }}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NexusColors.TextSecondary, maxLines = 1)
+                if (task != null) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("⚙ ${task.title.take(48)} · ${task.progress}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NexusColors.Warning, maxLines = 1)
+                    Spacer(Modifier.height(4.dp))
+                    NexusProgressBar(task.progress.coerceIn(0, 100), color = NexusColors.Warning)
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            NexusSecondaryButton("Chat", { nav.navigate("agent/${a.id}") },
+                Modifier.weight(1f))
+            NexusSecondaryButton("Edit", onEdit, Modifier.weight(1f))
+            androidx.compose.material3.Switch(
+                checked = a.enabled,
+                onCheckedChange = { vm.setAgentEnabled(a.id, it) },
+            )
+        }
+    }
+}
+
+@Composable
 fun AgentChatScreen(vm: NexusViewModel, agentId: Long, nav: NavHostController) {
     val agents by vm.db.agents().agents().collectAsState(initial = emptyList())
     val agent = agents.firstOrNull { it.id == agentId }
     val messages by vm.db.agents().messages(agentId).collectAsState(initial = emptyList())
     var input by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
     LaunchedEffect(messages.size) {
         if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1)
     }
 
-    Scaffold { pad ->
+    Scaffold(containerColor = NexusColors.Background) { pad ->
         Column(Modifier.fillMaxSize().padding(pad)) {
+            // header
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+                Modifier.fillMaxWidth()
+                    .background(NexusColors.Surface)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = { nav.popBackStack() }) { Text("‹ Back") }
-                Column(Modifier.weight(1f)) {
-                    Text(agent?.name ?: "Agent", fontWeight = FontWeight.Bold)
-                    Text(agent?.model ?: "", style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
+                IconButton(onClick = { nav.popBackStack() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = NexusColors.TextPrimary)
                 }
-                StatusChip(agent?.status ?: "idle")
+                Box(
+                    Modifier.size(36.dp).clip(CircleShape)
+                        .background(NexusColors.Secondary.copy(alpha = 0.15f))
+                        .border(1.dp, NexusColors.Secondary.copy(alpha = 0.4f), CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text((agent?.name ?: "A").take(1).uppercase(),
+                        color = NexusColors.Secondary, fontWeight = FontWeight.Bold)
+                }
+                Spacer(Modifier.width(10.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(agent?.name ?: "Agent", style = MaterialTheme.typography.titleMedium,
+                        color = NexusColors.TextPrimary)
+                    Text(agent?.model?.ifBlank { "default model" } ?: "",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NexusColors.TextSecondary)
+                }
+                NexusStatusIndicator(agent?.status ?: "idle")
                 if (agent?.status == "working") {
-                    TextButton(onClick = { vm.cancelTask(agentId) }) { Text("Cancel") }
+                    TextButton(onClick = { vm.cancelTask(agentId) }) {
+                        Text("Stop", color = NexusColors.Error)
+                    }
                 }
             }
 
             LazyColumn(
                 state = listState,
                 modifier = Modifier.weight(1f).padding(horizontal = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(vertical = 10.dp),
             ) {
-                items(messages, key = { it.id }) { m -> MessageBubble(m) }
+                items(messages, key = { it.id }) { m -> ChatBubble(m) }
                 if (messages.isEmpty()) item {
-                    EmptyState("Kirim task ke agent ini.\nButuh baseUrl + model yang valid.")
+                    NexusEmptyState("Kirim task ke agent ini.\nButuh baseUrl + model yang valid.")
                 }
             }
 
+            // input bar
             Row(
-                Modifier.fillMaxWidth().imePadding().padding(12.dp),
+                Modifier.fillMaxWidth().imePadding()
+                    .background(NexusColors.Surface)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 OutlinedTextField(
                     value = input,
                     onValueChange = { input = it },
                     modifier = Modifier.weight(1f),
-                    placeholder = { Text("Kirim task / prompt...") },
-                    maxLines = 4
+                    placeholder = { Text("Kirim task / prompt...", color = NexusColors.TextSecondary) },
+                    maxLines = 4,
+                    shape = RoundedCornerShape(14.dp),
                 )
+                Spacer(Modifier.width(8.dp))
                 IconButton(
                     onClick = {
                         if (input.isNotBlank()) {
                             vm.sendTask(agentId, input.trim()); input = ""
                         }
                     },
-                    enabled = input.isNotBlank()
-                ) { Icon(Icons.Default.Send, "Kirim", tint = MaterialTheme.colorScheme.primary) }
+                    enabled = input.isNotBlank(),
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(if (input.isNotBlank()) NexusColors.Primary else NexusColors.Elevated),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, "Kirim",
+                        tint = if (input.isNotBlank()) Color(0xFF04222A) else NexusColors.TextSecondary,
+                        modifier = Modifier.size(18.dp))
+                }
             }
         }
     }
 }
 
 @Composable
-private fun MessageBubble(m: AgentMessage) {
+private fun ChatBubble(m: AgentMessage) {
     val isUser = m.role == "user"
     Row(Modifier.fillMaxWidth(), horizontalArrangement =
         if (isUser) Arrangement.End else Arrangement.Start) {
         Card(
+            shape = RoundedCornerShape(14.dp),
             colors = CardDefaults.cardColors(
-                containerColor = if (isUser) MaterialTheme.colorScheme.primaryContainer
-                                  else MaterialTheme.colorScheme.surfaceVariant
+                containerColor = if (isUser) NexusColors.Primary.copy(alpha = 0.16f)
+                                  else NexusColors.SurfaceSecondary
             ),
-            modifier = Modifier.fillMaxWidth(0.85f)
+            border = androidx.compose.foundation.BorderStroke(
+                1.dp,
+                if (isUser) NexusColors.Primary.copy(alpha = 0.4f) else NexusColors.Border,
+            ),
+            modifier = Modifier.fillMaxWidth(0.88f)
         ) {
-            Text(
-                m.content,
-                modifier = Modifier.padding(10.dp),
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Column(Modifier.padding(10.dp)) {
+                if (!isUser) {
+                    Text("AGENT", style = MaterialTheme.typography.labelSmall,
+                        color = NexusColors.Secondary)
+                    Spacer(Modifier.height(2.dp))
+                }
+                Text(m.content, style = MaterialTheme.typography.bodyMedium,
+                    color = NexusColors.TextPrimary)
+            }
         }
     }
 }
@@ -208,7 +301,9 @@ fun AgentFormDialog(vm: NexusViewModel, existing: AgentProfile?, onDismiss: () -
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(if (existing == null) "Agent baru" else "Edit agent") },
+        containerColor = NexusColors.Surface,
+        title = { Text(if (existing == null) "Agent baru" else "Edit agent",
+            color = NexusColors.TextPrimary) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Nama") }, singleLine = true)
@@ -221,7 +316,8 @@ fun AgentFormDialog(vm: NexusViewModel, existing: AgentProfile?, onDismiss: () -
                 )
                 OutlinedTextField(model, { model = it }, label = { Text("Model") }, singleLine = true,
                     placeholder = { Text("cth: gpt-4o-mini") })
-                Text("Role", style = MaterialTheme.typography.labelLarge)
+                Text("Role", style = MaterialTheme.typography.labelLarge,
+                    color = NexusColors.TextPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     listOf("" to "Custom", "architect" to "Architect", "ui" to "UI Dev", "backend" to "Backend")
                         .forEach { (r, l) ->
@@ -233,7 +329,7 @@ fun AgentFormDialog(vm: NexusViewModel, existing: AgentProfile?, onDismiss: () -
                         }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Enabled", Modifier.weight(1f))
+                    Text("Enabled", Modifier.weight(1f), color = NexusColors.TextPrimary)
                     androidx.compose.material3.Switch(enabled, { enabled = it })
                 }
                 OutlinedTextField(system, { system = it }, label = { Text("System prompt (opsional)") },
@@ -248,16 +344,16 @@ fun AgentFormDialog(vm: NexusViewModel, existing: AgentProfile?, onDismiss: () -
                     model = model.trim(), systemPrompt = system.trim(),
                     role = role, enabled = enabled,
                 ))
-            }, enabled = baseUrl.isNotBlank()) { Text("Simpan") }
+            }, enabled = baseUrl.isNotBlank()) { Text("Simpan", color = NexusColors.Primary) }
         },
         dismissButton = {
             Row {
                 if (existing != null) {
                     TextButton(onClick = {
                         vm.deleteAgent(existing.id); onDismiss()
-                    }) { Text("Hapus", color = MaterialTheme.colorScheme.error) }
+                    }) { Text("Hapus", color = NexusColors.Error) }
                 }
-                TextButton(onClick = onDismiss) { Text("Batal") }
+                TextButton(onClick = onDismiss) { Text("Batal", color = NexusColors.TextSecondary) }
             }
         }
     )

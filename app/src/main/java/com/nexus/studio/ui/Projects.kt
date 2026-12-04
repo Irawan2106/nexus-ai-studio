@@ -1,23 +1,38 @@
 package com.nexus.studio.ui
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -31,7 +46,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
@@ -51,40 +68,62 @@ object LogStore {
     fun set(id: Long, t: String) { buildId = id; text = t }
 }
 
+enum class ProjectSort { RECENT, NAME }
+
 @Composable
 fun ProjectsScreen(vm: NexusViewModel, nav: NavHostController) {
     val projects by vm.db.projects().projects().collectAsState(initial = emptyList())
+    val builds by vm.db.builds().recent().collectAsState(initial = emptyList())
+    var query by remember { mutableStateOf("") }
+    var sort by remember { mutableStateOf(ProjectSort.RECENT) }
+
+    val latestByProject = builds.groupBy { it.projectId }
+        .mapValues { it.value.maxByOrNull { b -> b.createdAt } }
+
+    val filtered = projects
+        .filter {
+            query.isBlank() || it.name.contains(query, true) ||
+                it.packageName.contains(query, true) || it.repoFullName.contains(query, true)
+        }
+        .sortedWith(if (sort == ProjectSort.NAME) compareBy { it.name.lowercase() }
+                     else compareByDescending { it.createdAt })
 
     LazyColumn(
-        Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(vertical = 12.dp),
     ) {
         item {
-            Text("Projects", style = MaterialTheme.typography.headlineSmall,
-                color = MaterialTheme.colorScheme.primary)
-        }
-        if (projects.isEmpty()) item {
-            EmptyState("Belum ada project. Bikin di tab APK Factory.")
-        }
-        items(projects, key = { it.id }) { p ->
-            Card(
-                Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-            ) {
-                Column(Modifier.padding(14.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(p.name, fontWeight = FontWeight.Bold)
-                            Text(p.packageName, style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant)
-                            Text(p.repoFullName.ifBlank { "no repo" },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.tertiary)
-                        }
-                        TextButton(onClick = { nav.navigate("project/${p.id}") }) { Text("Detail") }
-                    }
-                }
+            NexusSectionHeader("Projects")
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth(),
+                placeholder = { Text("Cari project, package, repo…",
+                    color = NexusColors.TextSecondary) },
+                leadingIcon = { Icon(Icons.Default.Search, null,
+                    tint = NexusColors.TextSecondary, modifier = Modifier.size(18.dp)) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(sort == ProjectSort.RECENT, { sort = ProjectSort.RECENT },
+                    label = { Text("Terbaru") })
+                FilterChip(sort == ProjectSort.NAME, { sort = ProjectSort.NAME },
+                    label = { Text("Nama") })
             }
+        }
+        if (filtered.isEmpty()) item {
+            NexusEmptyState(
+                if (projects.isEmpty()) "Belum ada project.\nBikin di tab APK Factory."
+                else "Tidak ada project yang cocok dengan \"$query\".",
+                icon = Icons.Default.FolderOpen,
+            )
+        }
+        items(filtered, key = { it.id }) { p ->
+            NexusProjectCard(p, latestByProject[p.id], { nav.navigate("project/${p.id}") })
         }
     }
 }
@@ -96,40 +135,53 @@ fun ProjectDetailScreen(vm: NexusViewModel, projectId: Long, nav: NavHostControl
     val builds by vm.db.builds().builds(projectId).collectAsState(initial = emptyList())
     val busy by vm.busy.collectAsState()
     val notice by vm.notice.collectAsState()
+    val uri = LocalUriHandler.current
+    val ctx = LocalContext.current
     var showRename by remember { mutableStateOf(false) }
     var showDelete by remember { mutableStateOf(false) }
     var showFiles by remember { mutableStateOf(false) }
 
     LaunchedEffect(project) { project?.let { vm.pollBuilds(it) } }
 
-    if (project == null) { EmptyState("Project tidak ditemukan."); return }
+    if (project == null) {
+        LazyColumn(Modifier.fillMaxSize().padding(16.dp)) {
+            item { NexusEmptyState("Project tidak ditemukan.") }
+        }
+        return
+    }
 
     if (showRename) {
         var newName by remember { mutableStateOf(project.name) }
         AlertDialog(
             onDismissRequest = { showRename = false },
-            title = { Text("Rename project") },
-            text = { OutlinedTextField(newName, { newName = it }, label = { Text("Nama") }, singleLine = true) },
+            containerColor = NexusColors.Surface,
+            title = { Text("Rename project", color = NexusColors.TextPrimary) },
+            text = { OutlinedTextField(newName, { newName = it },
+                label = { Text("Nama") }, singleLine = true) },
             confirmButton = {
                 TextButton(onClick = {
                     if (newName.isNotBlank()) vm.renameProject(project.id, newName.trim())
                     showRename = false
-                }) { Text("Simpan") }
+                }) { Text("Simpan", color = NexusColors.Primary) }
             },
-            dismissButton = { TextButton(onClick = { showRename = false }) { Text("Batal") } }
+            dismissButton = { TextButton(onClick = { showRename = false }) {
+                Text("Batal", color = NexusColors.TextSecondary) } },
         )
     }
     if (showDelete) {
         AlertDialog(
             onDismissRequest = { showDelete = false },
-            title = { Text("Hapus project?") },
-            text = { Text("'${project.name}' akan dihapus dari NEXUS. Repo GitHub TIDAK dihapus.") },
+            containerColor = NexusColors.Surface,
+            title = { Text("Hapus project?", color = NexusColors.TextPrimary) },
+            text = { Text("'${project.name}' akan dihapus dari NEXUS. Repo GitHub TIDAK dihapus.",
+                color = NexusColors.TextSecondary) },
             confirmButton = {
                 TextButton(onClick = { vm.deleteProject(project.id); showDelete = false; nav.popBackStack() }) {
-                    Text("Hapus", color = MaterialTheme.colorScheme.error)
+                    Text("Hapus", color = NexusColors.Error)
                 }
             },
-            dismissButton = { TextButton(onClick = { showDelete = false }) { Text("Batal") } }
+            dismissButton = { TextButton(onClick = { showDelete = false }) {
+                Text("Batal", color = NexusColors.TextSecondary) } },
         )
     }
     if (showFiles) {
@@ -137,112 +189,89 @@ fun ProjectDetailScreen(vm: NexusViewModel, projectId: Long, nav: NavHostControl
     }
 
     LazyColumn(
-        Modifier.fillMaxSize().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        Modifier.fillMaxSize().padding(horizontal = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(vertical = 12.dp),
     ) {
         item {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { nav.popBackStack() }) { Text("‹ Back") }
+                IconButton(onClick = { nav.popBackStack() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back",
+                        tint = NexusColors.TextPrimary)
+                }
                 Column(Modifier.weight(1f)) {
-                    Text(project.name, style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.primary)
+                    Text(project.name, style = MaterialTheme.typography.titleLarge,
+                        color = NexusColors.TextPrimary)
                     Text("${project.packageName} · ${project.language}/${project.ui} · minSdk ${project.minSdk}",
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    if (project.repoUrl.isNotBlank()) Text(project.repoUrl,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.tertiary)
+                        color = NexusColors.TextSecondary)
                 }
+            }
+            if (project.repoUrl.isNotBlank()) {
+                Text(project.repoUrl, style = MaterialTheme.typography.bodySmall,
+                    color = NexusColors.Primary,
+                    modifier = Modifier.clickable { uri.openUri(project.repoUrl) })
             }
         }
 
         item {
             NexusCard {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
-                        onClick = { vm.triggerBuild(project) {} },
-                        enabled = project.repoFullName.isNotBlank() && busy != "trigger-build"
-                    ) { Text(if (busy == "trigger-build") "Triggering..." else "▶ Trigger build") }
-                    TextButton(onClick = { showRename = true }) { Text("Rename") }
-                    TextButton(
-                        onClick = { showFiles = true },
-                        enabled = project.repoFullName.isNotBlank()
-                    ) { Text("Files") }
-                    TextButton(onClick = { showDelete = true }) {
-                        Text("Hapus", color = MaterialTheme.colorScheme.error)
-                    }
+                    NexusPrimaryButton(
+                        if (busy == "trigger-build") "Triggering…" else "Trigger build",
+                        { vm.triggerBuild(project) {} },
+                        Modifier.weight(1f),
+                        enabled = project.repoFullName.isNotBlank() && busy != "trigger-build",
+                        icon = Icons.Default.PlayArrow,
+                    )
+                    NexusSecondaryButton("Rename", { showRename = true }, Modifier.weight(1f))
+                    NexusSecondaryButton("Files", { showFiles = true }, Modifier.weight(1f),
+                        enabled = project.repoFullName.isNotBlank())
+                    NexusSecondaryButton("Delete", { showDelete = true }, Modifier.weight(1f))
                 }
-                if (notice.isNotBlank()) Text(notice,
-                    color = MaterialTheme.colorScheme.tertiary,
-                    modifier = Modifier.padding(top = 6.dp))
+                if (notice.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(notice, color = NexusColors.Primary,
+                        style = MaterialTheme.typography.bodySmall)
+                }
             }
         }
 
-        item { Text("Build history", style = MaterialTheme.typography.titleMedium) }
-        if (builds.isEmpty()) item { EmptyState("Belum ada build.") }
-        items(builds, key = { it.id }) { b -> BuildCard(vm, project, b, nav) }
-    }
-}
-
-@Composable
-private fun BuildCard(vm: NexusViewModel, project: NexusProject, b: BuildRecord,
-                      nav: NavHostController) {
-    val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    NexusCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(Icons.Default.Build, null, tint = MaterialTheme.colorScheme.primary)
-            Column(Modifier.weight(1f).padding(start = 8.dp)) {
-                Text("Run #${b.runNumber} — ${b.status}" +
-                    if (b.status == "completed" && b.conclusion.isNotBlank()) " (${b.conclusion})" else "",
-                    fontWeight = FontWeight.SemiBold)
-                Text(timeFmt.format(Date(b.createdAt)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            StatusChip(if (b.status == "completed") b.conclusion.ifBlank { "completed" } else b.status)
+        item { NexusSectionHeader("Build History") }
+        if (builds.isEmpty()) item {
+            NexusEmptyState("Belum ada build.", icon = Icons.Default.Build)
         }
-        if (b.apkPath.isNotBlank()) {
-            Text("APK: ${b.apkFileName}", style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.tertiary)
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = {
-                vm.fetchLogs(b, project) { logs ->
-                    LogStore.set(b.id, logs)
-                    nav.navigate("console")
-                }
-            }) { Text("Logs") }
-            if (b.apkPath.isNotBlank() && vm.apkFile(b) != null) {
-                val ctx = LocalContext.current
-                TextButton(onClick = {
-                    vm.apkContentUri(b)?.let { uri ->
-                        fun installIntent(pkg: String?) = android.content.Intent(
-                            android.content.Intent.ACTION_VIEW
-                        ).apply {
-                            setDataAndType(uri, "application/vnd.android.package-archive")
-                            pkg?.let { setPackage(it) }
-                            clipData = android.content.ClipData.newUri(
-                                ctx.contentResolver, "apk", uri)
-                            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                            addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                        }
-                        runCatching { ctx.startActivity(installIntent("com.google.android.packageinstaller")) }
-                            .onFailure { runCatching { ctx.startActivity(installIntent(null)) } }
+        items(builds, key = { it.id }) { b ->
+            val apkFile = vm.apkFile(b)
+            NexusBuildCard(
+                build = b,
+                projectName = project.name,
+                onLogs = {
+                    vm.fetchLogs(b, project) { logs ->
+                        LogStore.set(b.id, logs)
+                        nav.navigate("console")
                     }
-                }) { Text("Install") }
-            } else if (b.status == "completed" && b.conclusion == "success" && b.apkPath.isBlank()) {
-                TextButton(onClick = { vm.downloadApk(b, project) {} }) { Text("Download APK") }
-            }
-            if (b.htmlUrl.isNotBlank()) TextButton(onClick = { uri.openUri(b.htmlUrl) }) {
-                Text("GitHub ↗")
-            }
+                },
+                onDownload = {
+                    if (apkFile != null) {
+                        vm.apkContentUri(b)?.let { launchApkInstall(ctx, it) }
+                    } else {
+                        vm.downloadApk(b, project) {}
+                    }
+                },
+                onGitHub = {
+                    if (b.htmlUrl.isNotBlank()) uri.openUri(b.htmlUrl)
+                },
+                downloading = busy == "download-apk",
+                apkReady = apkFile != null,
+            )
         }
     }
 }
 
 /** Simple read-only browser for the project's GitHub repo (Contents API). */
 @Composable
-private fun RepoBrowserDialog(project: NexusProject, vm: NexusViewModel, onClose: () -> Unit) {
+internal fun RepoBrowserDialog(project: NexusProject, vm: NexusViewModel, onClose: () -> Unit) {
     var path by remember { mutableStateOf("") }
     var files by remember { mutableStateOf<List<Triple<String, Boolean, String>>?>(null) }
     var fileView by remember { mutableStateOf<Pair<String, String>?>(null) }
@@ -254,23 +283,28 @@ private fun RepoBrowserDialog(project: NexusProject, vm: NexusViewModel, onClose
 
     AlertDialog(
         onDismissRequest = onClose,
-        title = { Text(if (fileView != null) fileView!!.first else "Files — ${project.repoFullName}") },
+        containerColor = NexusColors.Surface,
+        title = {
+            Text(if (fileView != null) fileView!!.first else "Files — ${project.repoFullName}",
+                color = NexusColors.TextPrimary)
+        },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 if (fileView != null) {
                     Text(fileView!!.second, style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurface)
-                    TextButton(onClick = { fileView = null }) { Text("‹ Kembali ke daftar") }
+                        color = NexusColors.TextPrimary)
+                    TextButton(onClick = { fileView = null }) {
+                        Text("‹ Kembali ke daftar", color = NexusColors.Primary) }
                 } else {
                     if (path.isNotBlank()) {
                         TextButton(onClick = {
                             path = path.substringBeforeLast('/', "")
-                        }) { Text("‹ .. ($path)") }
+                        }) { Text("‹ .. ($path)", color = NexusColors.Primary) }
                     }
                     when {
-                        files == null -> Text("Loading…", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        files == null -> Text("Loading…", color = NexusColors.TextSecondary)
                         files!!.isEmpty() -> Text("(kosong / error — cek notice)",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            color = NexusColors.TextSecondary)
                         else -> files!!.forEach { (name, isDir, itemPath) ->
                             TextButton(onClick = {
                                 if (isDir) path = itemPath
@@ -279,14 +313,15 @@ private fun RepoBrowserDialog(project: NexusProject, vm: NexusViewModel, onClose
                                 }
                             }, modifier = Modifier.fillMaxWidth()) {
                                 Text((if (isDir) "[dir]  " else "      ") + name,
-                                    color = if (isDir) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.onSurface)
+                                    color = if (isDir) NexusColors.Primary
+                                            else NexusColors.TextPrimary)
                             }
                         }
                     }
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onClose) { Text("Tutup") } }
+        confirmButton = { TextButton(onClick = onClose) {
+            Text("Tutup", color = NexusColors.Primary) } }
     )
 }

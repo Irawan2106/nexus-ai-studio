@@ -3,23 +3,45 @@ package com.nexus.studio
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Dashboard
-import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -32,6 +54,7 @@ import com.nexus.studio.ui.AgentChatScreen
 import com.nexus.studio.ui.ConsoleScreen
 import com.nexus.studio.ui.DashboardScreen
 import com.nexus.studio.ui.FactoryScreen
+import com.nexus.studio.ui.NexusColors
 import com.nexus.studio.ui.NexusTheme
 import com.nexus.studio.ui.ProjectDetailScreen
 import com.nexus.studio.ui.ProjectsScreen
@@ -51,9 +74,21 @@ private val DESTS = listOf(
     Dest("dashboard", "Home", Icons.Default.Dashboard),
     Dest("agents", "Agents", Icons.Default.Code),
     Dest("factory", "Factory", Icons.Default.Build),
-    Dest("projects", "Projects", Icons.Default.List),
+    Dest("projects", "Projects", Icons.Default.Folder),
     Dest("console", "Console", Icons.Default.Terminal),
     Dest("settings", "Settings", Icons.Default.Settings),
+)
+
+private val ROUTE_TITLES = mapOf(
+    "dashboard" to "Home",
+    "agents" to "AI Agents",
+    "factory" to "APK Factory",
+    "projects" to "Projects",
+    "console" to "Console",
+    "tasks" to "Task Board",
+    "settings" to "Settings",
+    "agent/{id}" to "Agent",
+    "project/{id}" to "Project",
 )
 
 @Composable
@@ -62,26 +97,31 @@ fun NexusRoot() {
     val vm: NexusViewModel = viewModel()
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
+    val sectionTitle = ROUTE_TITLES[current] ?: "NEXUS"
 
     Scaffold(
-        bottomBar = {
-            NavigationBar {
-                DESTS.forEach { d ->
-                    NavigationBarItem(
-                        selected = current == d.route,
-                        onClick = {
-                            nav.navigate(d.route) {
-                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
-                        icon = { Icon(d.icon, d.label) },
-                        label = { Text(d.label) }
-                    )
+        containerColor = NexusColors.Background,
+        topBar = {
+            Column {
+                Row(
+                    Modifier.fillMaxWidth()
+                        .background(NexusColors.Surface)
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text("NEXUS", color = NexusColors.Primary,
+                        fontWeight = FontWeight.Bold, fontSize = 13.sp,
+                        letterSpacing = 2.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Text("/", color = NexusColors.Border, fontSize = 13.sp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(sectionTitle, color = NexusColors.TextPrimary,
+                        style = MaterialTheme.typography.titleMedium)
                 }
+                HorizontalDivider(color = NexusColors.Border, thickness = 1.dp)
             }
-        }
+        },
+        bottomBar = { NexusBottomBar(nav, current) }
     ) { pad ->
         NavHost(nav, startDestination = "dashboard", modifier = Modifier.padding(pad)) {
             composable("dashboard") { DashboardScreen(vm, nav) }
@@ -96,7 +136,57 @@ fun NexusRoot() {
             }
             composable("console") { ConsoleScreen(vm) }
             composable("tasks") { TasksScreen(vm) }
-            composable("settings") { SettingsScreen(vm) }
+            composable("settings") { SettingsScreen(vm, nav) }
+        }
+    }
+}
+
+@Composable
+private fun NexusBottomBar(nav: NavHostController, current: String?) {
+    Column {
+        HorizontalDivider(color = NexusColors.Border, thickness = 1.dp)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .background(NexusColors.Surface)
+                .navigationBarsPadding()
+                .padding(vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
+        ) {
+            DESTS.forEach { d ->
+                val selected = current == d.route
+                val tint by animateColorAsState(
+                    if (selected) NexusColors.Primary else NexusColors.TextSecondary,
+                    label = "navTint")
+                val indicatorWidth by animateDpAsState(
+                    if (selected) 20.dp else 0.dp, label = "navIndicator")
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable {
+                            nav.navigate(d.route) {
+                                popUpTo(nav.graph.findStartDestination().id) { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        }
+                        .padding(vertical = 4.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .width(indicatorWidth)
+                            .height(3.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(tint),
+                    )
+                    Spacer(Modifier.size(6.dp))
+                    Icon(d.icon, d.label, tint = tint, modifier = Modifier.size(20.dp))
+                    Text(d.label, color = tint,
+                        fontSize = 9.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                }
+            }
         }
     }
 }
