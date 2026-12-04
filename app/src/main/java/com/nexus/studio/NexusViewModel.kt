@@ -20,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.first
 import java.io.File
 import java.io.FileInputStream
@@ -481,48 +482,214 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Max agent fallbacks per task launch (prevents infinite retry loops). */
+    private val taskFallbackCount = mutableMapOf<Long, Int>()
+    private val MAX_FALLBACKS = 4
+    /** Projects that already auto-triggered a build this session. */
+    private val autoBuiltProjects = mutableSetOf<Long>()
+
     private fun launchTask(taskId: Long, agentId: Long) {
         val job = viewModelScope.launch {
-            val task = db.tasks().byId(taskId) ?: return@launch
-            val agent = db.agents().agents().first().firstOrNull { it.id == agentId } ?: return@launch
-            db.tasks().updateTask(taskId, "running", agentId, 10, "", System.currentTimeMillis(), 0)
-            db.tasks().updateProgress(taskId, "running", 50)
-            db.agents().setStatus(agentId, "working")
+            val tried = mutableSetOf<Long>()
+            var currentAgentId = agentId
+            var lastError = ""
+            var attempt = 0
             try {
-                val sysPrompt = buildString {
-                    append(agent.systemPrompt.ifBlank { "You are a coding agent." })
-                    append("\n\nTASK: ").append(task.title)
-                    if (task.description.isNotBlank()) append("\n\n").append(task.description)
-                    append("\n\nRespond with the implementation or concrete code changes. Be concise.")
+                while (true) {
+                    val task = db.tasks().byId(taskId) ?: return@launch
+                    val agent = db.agents().agents().first()
+                        .firstOrNull { it.id == currentAgentId && it.enabled } ?: run {
+                        failTask(taskId, agentId,
+                            "Semua agent gagal/cabut — task dihentikan. $lastError")
+                        return@launch
+                    }
+                    tried += agent.id
+                    attempt++
+                    if (attempt > 1) {
+                        db.tasks().updateTask(taskId, "running", agent.id, 20,
+                            "Fallback → ${agent.name} (percobaan $attempt)", task.startedAt, 0)
+                        db.agents().insertMessage(AgentMessage(agentId = agent.id, role = "system",
+                            content = "[task #$taskId] fallback dari agent sebelumnya ($lastError)"))
+                    } else {
+                        db.tasks().updateTask(taskId, "running", agent.id, 10, "", System.currentTimeMillis(), 0)
+                    }
+                    db.tasks().updateProgress(taskId, "running", 50)
+                    db.agents().setStatus(agent.id, "working")
+                    agentJobs[agent.id] = coroutineContext.job
+                    try {
+                        val outcome = runAgentTask(task, agent)
+                        db.tasks().updateTask(taskId, "completed", agent.id, 100, outcome.summary.take(4000),
+                            task.startedAt, System.currentTimeMillis())
+                        db.agents().insertMessage(AgentMessage(agentId = agent.id, role = "assistant",
+                            content = "[task #$taskId] ${task.title}\n\n${outcome.agentReply}"))
+                        db.agents().setStatus(agent.id, "done")
+                        maybeAutoBuild(task.projectId)
+                        break
+                    } catch (e: CancellationException) {
+                        db.tasks().updateTask(taskId, "cancelled", agent.id, 0,
+                            "Dibatalkan", task.startedAt, System.currentTimeMillis())
+                        db.agents().setStatus(agent.id, "cancelled")
+                        throw e
+                    } catch (e: Exception) {
+                        lastError = "${agent.name}: ${e.message ?: e.javaClass.simpleName}"
+                        db.agents().setStatus(agent.id, "failed")
+                        db.agents().insertMessage(AgentMessage(agentId = agent.id, role = "assistant",
+                            content = "[task #$taskId] gagal: ${e.message ?: e.javaClass.simpleName}"))
+                        agentJobs.remove(agent.id)
+                        val fallbacks = taskFallbackCount.getOrDefault(taskId, 0)
+                        if (fallbacks >= MAX_FALLBACKS) {
+                            failTask(taskId, agentId,
+                                "Semua agent dicoba ($attempt×) — terakhir: $lastError")
+                            break
+                        }
+                        taskFallbackCount[taskId] = fallbacks + 1
+                        val next = pickFallbackAgent(agent, tried)
+                        if (next == null) {
+                            failTask(taskId, agentId,
+                                "Tidak ada agent cadangan — terakhir: $lastError")
+                            break
+                        }
+                        db.agents().insertMessage(AgentMessage(agentId = next.id, role = "system",
+                            content = "[task #$taskId] mengambil alih: ${task.title}"))
+                        currentAgentId = next.id
+                    }
                 }
-                val reply = agentClient.sendChat(agent.baseUrl,
-                    settings.agentKey(agentId).ifBlank { agent.apiKey }, agent.model,
-                    listOf("system" to sysPrompt, "user" to task.title))
-                db.tasks().updateTask(taskId, "completed", agentId, 100, reply.take(4000),
-                    task.startedAt, System.currentTimeMillis())
-                db.agents().insertMessage(AgentMessage(agentId = agentId, role = "assistant",
-                    content = "[task #$taskId] ${task.title}\n\n$reply"))
-                db.agents().setStatus(agentId, "done")
-            } catch (e: Exception) {
-                db.tasks().updateTask(taskId, "failed", agentId, 0,
-                    "Error: ${e.message ?: e.javaClass.simpleName}", task.startedAt, System.currentTimeMillis())
-                db.agents().setStatus(agentId, "failed")
             } finally {
-                agentJobs.remove(agentId)
+                tried.forEach { agentJobs.remove(it) }
+                taskFallbackCount.remove(taskId)
                 runReadyTasks()
             }
         }
         agentJobs[agentId] = job
     }
 
+    private suspend fun failTask(taskId: Long, agentId: Long, reason: String) {
+        val task = db.tasks().byId(taskId) ?: return
+        db.tasks().updateTask(taskId, "failed", agentId, 0, reason, task.startedAt, System.currentTimeMillis())
+    }
+
+    /** Pick next enabled agent: same role first, then any other enabled agent not currently working. */
+    private suspend fun pickFallbackAgent(failed: AgentProfile, exclude: Set<Long>): AgentProfile? {
+        val agents = db.agents().agents().first().filter { it.enabled && it.id !in exclude }
+        return agents.firstOrNull { it.role.isNotBlank() && it.role == failed.role }
+            ?: agents.firstOrNull { it.status != "working" }
+            ?: agents.firstOrNull()
+    }
+
+    private data class TaskOutcome(val agentReply: String, val summary: String)
+
+    /** One agent attempt: chat → optional repo commits → summary. Throws on agent/HTTP failure. */
+    private suspend fun runAgentTask(task: AgentTask, agent: AgentProfile): TaskOutcome {
+        val project = if (task.projectId != 0L) db.projects().byId(task.projectId) else null
+        val sysPrompt = buildString {
+            append(agent.systemPrompt.ifBlank { "You are a coding agent." })
+            append("\n\nTASK: ").append(task.title)
+            if (task.description.isNotBlank()) append("\n\n").append(task.description)
+            if (project != null && project.repoFullName.isNotBlank()) {
+                append("\n\nPROJECT: ").append(project.name)
+                    .append(" (package ").append(project.packageName).append(")")
+                    .append(" repo: ").append(project.repoFullName)
+                    .append(" language: ").append(project.language)
+                    .append(" UI: ").append(project.ui)
+                append("\n\nYou MUST respond with complete file contents in this exact format, one block per file:")
+                append("\n===FILE: path/relative/to/repo/root===")
+                append("\n<full file content>")
+                append("\n===END===")
+                append("\nWrite real, complete, compilable code — not snippets or explanations.")
+                append(" If the task only needs a small change, still output the FULL updated file.")
+            } else {
+                append("\n\nRespond with the implementation or concrete code changes. Be concise.")
+            }
+        }
+        val reply = agentClient.sendChat(agent.baseUrl,
+            settings.agentKey(agent.id).ifBlank { agent.apiKey }, agent.model,
+            listOf("system" to sysPrompt, "user" to task.title))
+
+        // Parse ===FILE: path=== blocks and commit them to the project repo.
+        var summary = ""
+        if (project != null && project.repoFullName.isNotBlank()) {
+            val files = parseFileBlocks(reply)
+            if (files.isEmpty()) {
+                summary = "Agent selesai tapi tidak ada blok ===FILE=== yang valid.\n${reply.take(1500)}"
+            } else {
+                val committed = mutableListOf<String>()
+                val errors = mutableListOf<String>()
+                for ((path, content) in files.take(20)) {
+                    try {
+                        commitRepoFile(project, path, content,
+                            "task #${task.id}: ${task.title.take(60)}")
+                        committed += path
+                    } catch (e: Exception) {
+                        errors += "$path: ${e.message}"
+                    }
+                }
+                summary = buildString {
+                    append("Committed ${committed.size} file ke ${project.repoFullName}:\n")
+                    committed.forEach { append("• ").append(it).append('\n') }
+                    if (errors.isNotEmpty()) {
+                        append("\nGagal commit:\n")
+                        errors.forEach { append("• ").append(it).append('\n') }
+                    }
+                }
+            }
+        } else {
+            summary = reply.take(2000)
+        }
+        return TaskOutcome(reply, summary)
+    }
+
+    /** Parse `===FILE: path=== ... ===END===` blocks from agent output. */
+    private fun parseFileBlocks(text: String): List<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        val re = Regex("""===FILE:\s*(\S+)\s*===\s*\n(.*?)===END===""", RegexOption.DOT_MATCHES_ALL)
+        for (m in re.findAll(text)) {
+            val path = m.groupValues[1].trim().trimStart('/')
+            if (path.contains("..") || path.isBlank()) continue
+            out += path to m.groupValues[2].trim('\n')
+        }
+        return out
+    }
+
+    /** Create or update a file in the project repo via GitHub Contents API. */
+    private suspend fun commitRepoFile(project: NexusProject, path: String, content: String, message: String) {
+        val parts = project.repoFullName.split("/")
+        val body = JsonObject().apply {
+            addProperty("message", message)
+            addProperty("content", ProjectTemplate.encode(content))
+        }
+        // Existing files need their blob sha for update.
+        try {
+            val el = gh.api.contents(parts[0], parts[1], path)
+            if (el.isJsonObject) {
+                el.asJsonObject.get("sha")?.takeIf { it.isJsonPrimitive }?.asString
+                    ?.let { body.addProperty("sha", it) }
+            }
+        } catch (_: Exception) { }
+        gh.api.putFile(parts[0], parts[1], path, message, body)
+    }
+
+    /** When every task of a project is completed, auto-trigger a build once. */
+    private suspend fun maybeAutoBuild(projectId: Long) {
+        if (projectId == 0L || projectId in autoBuiltProjects) return
+        val tasks = db.tasks().tasksFor(projectId).first()
+        if (tasks.isEmpty() || tasks.any { it.status != "completed" }) return
+        val project = db.projects().byId(projectId) ?: return
+        if (project.repoFullName.isBlank()) return
+        autoBuiltProjects += projectId
+        say("Semua task '${project.name}' selesai — auto-trigger build")
+        triggerBuild(project)
+        pollBuilds(project)
+    }
+
     /** Ask the architect-role agent to break a request into tasks (best-effort JSON parse). */
-    fun autoPlan(agentId: Long, request: String) = viewModelScope.launch {
+    fun autoPlan(agentId: Long, request: String, projectId: Long = 0L) = viewModelScope.launch {
         val agent = db.agents().agents().first().firstOrNull { it.id == agentId } ?: return@launch
         _busy.value = "autoplan"
         try {
+            val project = if (projectId != 0L) db.projects().byId(projectId) else null
             val prompt = """Break this Android project request into 2-5 independent coding tasks.
 Return ONLY a JSON array: [{"title":"...","description":"...","role":"architect|ui|backend","priority":1|2|3,"dependsOn":[]}]
-Request: $request"""
+${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}, UI ${it.ui}). Tasks will write real files into its repo.\n" } ?: ""}Request: $request"""
             val reply = agentClient.sendChat(agent.baseUrl,
                 settings.agentKey(agentId).ifBlank { agent.apiKey }, agent.model,
                 listOf("system" to (agent.systemPrompt.ifBlank { "You are a project architect." }),
@@ -542,6 +709,7 @@ Request: $request"""
                     title = o.s("title") ?: "Task ${i+1}",
                     description = o.s("description") ?: "",
                     agentId = assignee?.id ?: 0,
+                    projectId = projectId,
                     priority = prio,
                 ))
                 newIds += id

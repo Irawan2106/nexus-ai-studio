@@ -99,7 +99,7 @@ fun TasksScreen(vm: NexusViewModel) {
             NexusPrimaryButton("+ Task baru", { showNew = true },
                 modifier = Modifier.fillMaxWidth())
         }
-        item { AutoPlanCard(vm, agents) }
+        item { AutoPlanCard(vm, agents, projects) }
 
         if (filtered.isEmpty()) item {
             NexusEmptyState("Belum ada task. Buat manual atau pakai Auto-plan.")
@@ -173,10 +173,12 @@ fun TasksScreen(vm: NexusViewModel) {
 }
 
 @Composable
-private fun AutoPlanCard(vm: NexusViewModel, agents: List<AgentProfile>) {
+private fun AutoPlanCard(vm: NexusViewModel, agents: List<AgentProfile>,
+                         projects: List<com.nexus.studio.data.NexusProject>) {
     val architects = agents.filter { it.role == "architect" && it.enabled }
     val planner = architects.firstOrNull() ?: agents.firstOrNull { it.enabled } ?: return
     var request by remember { mutableStateOf("") }
+    var projectId by remember { mutableStateOf(0L) }
     val busy by vm.busy.collectAsState()
     NexusCard(accent = NexusColors.Secondary) {
         NexusSectionHeader("Auto-plan")
@@ -189,10 +191,23 @@ private fun AutoPlanCard(vm: NexusViewModel, agents: List<AgentProfile>) {
             placeholder = { Text("cth: File manager dengan SAF, search, dan sort",
                 color = NexusColors.TextSecondary) },
             maxLines = 3)
+        if (projects.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Text("Target project (opsional — agent nulis file ke repo):",
+                style = MaterialTheme.typography.labelMedium,
+                color = NexusColors.TextSecondary)
+            Row(Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterChip(projectId == 0L, { projectId = 0L }, label = { Text("—") })
+                projects.forEach { p ->
+                    FilterChip(projectId == p.id, { projectId = p.id }, label = { Text(p.name) })
+                }
+            }
+        }
         Spacer(Modifier.height(8.dp))
         NexusPrimaryButton(
             if (busy == "autoplan") "Planning…" else "Generate tasks",
-            { vm.autoPlan(planner.id, request); request = "" },
+            { vm.autoPlan(planner.id, request, projectId); request = "" },
             enabled = request.isNotBlank() && busy != "autoplan",
             modifier = Modifier.fillMaxWidth())
     }
