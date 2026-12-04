@@ -738,13 +738,31 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             val jobId = jobs.get(0).asJsonObject.get("id").asLong
             val logText = gh.api.jobLogs(parts[0], parts[1], jobId).string()
             val tail = if (logText.length > 12000) logText.takeLast(12000) else logText
+            // Give the agent the actual contents of files named in compile errors —
+            // agents can't see the repo, so blind fixes usually break other files.
+            val context = StringBuilder()
+            extractErrorFiles(tail).take(3).forEach { path ->
+                try {
+                    val el = gh.api.contents(parts[0], parts[1], path)
+                    if (el.isJsonObject) {
+                        val b64 = el.asJsonObject.get("content")?.takeIf { it.isJsonPrimitive }
+                            ?.asString?.replace("\n", "") ?: return@forEach
+                        val text = String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT), Charsets.UTF_8)
+                        context.append("\n\n=== CURRENT $path ===\n")
+                            .append(if (text.length > 8000) text.take(8000) + "\n…(dipotong)" else text)
+                    }
+                } catch (_: Exception) { }
+            }
             val taskId = db.tasks().insertTask(AgentTask(
                 projectId = project.id,
                 agentId = agent.id,
                 title = "Auto-fix build #${build.runNumber}",
                 description = "Build ${project.repoFullName} #${build.runNumber} gagal. " +
                     "Perbaiki error compile berikut dengan meng-commit file yang diperbaiki " +
-                    "(format ===FILE: path=== seperti biasa):\n```\n$tail\n```",
+                    "(format ===FILE: path=== seperti biasa). Pertahankan API/signature yang " +
+                    "dipakai file lain — jangan mengubah constructor, nama field, atau signature " +
+                    "yang sudah dipakai di tempat lain tanpa meng-update semua pemakainya." +
+                    "\n```\n$tail\n```" + context,
                 status = "running",
                 priority = 1,
             ))
@@ -754,6 +772,12 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         } catch (e: Exception) {
             say("Auto-fix gagal ambil logs: ${e.message}")
         }
+    }
+
+    /** Extract repo-relative file paths from Kotlin/Gradle compile errors in logs. */
+    private fun extractErrorFiles(logs: String): List<String> {
+        val re = Regex("""file:///\S*?/work/\S+?/\S+?/(\S+?\.(?:kt|java|kts|xml)):\d+""")
+        return re.findAll(logs).map { it.groupValues[1] }.distinct().toList()
     }
 
     /** Ask the architect-role agent to break a request into tasks (best-effort JSON parse). */
