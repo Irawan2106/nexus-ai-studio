@@ -53,6 +53,40 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 db.agents().setStatus(it.id, "failed")
             }
         }
+        viewModelScope.launch { importSeedFile() }
+    }
+
+    /**
+     * One-shot provisioning: if files/nexus-seed.json exists (pushed via adb),
+     * import githubToken + agent profiles, then delete the file. Agent API keys
+     * go through saveAgent so they land in EncryptedSharedPreferences.
+     */
+    private suspend fun importSeedFile() {
+        try {
+            val f = java.io.File(getApplication<Application>().filesDir, "nexus-seed.json")
+            if (!f.exists()) return
+            val root = com.google.gson.JsonParser.parseString(f.readText()).asJsonObject
+            root.get("githubToken")?.takeIf { it.isJsonPrimitive }?.asString
+                ?.takeIf { it.isNotBlank() }?.let { settings.setGithubToken(it) }
+            val arr = root.getAsJsonArray("agents") ?: return
+            val existing = db.agents().agents().first()
+            for (i in 0 until arr.size()) {
+                val o = arr.get(i).asJsonObject
+                val name = o.s("name") ?: continue
+                val baseUrl = o.s("baseUrl") ?: continue
+                // idempotent: skip if same name+baseUrl already exists
+                if (existing.any { it.name == name && it.baseUrl == baseUrl }) continue
+                saveAgent(AgentProfile(
+                    name = name, baseUrl = baseUrl,
+                    apiKey = o.s("apiKey") ?: "",
+                    model = o.s("model") ?: "",
+                    systemPrompt = o.s("systemPrompt") ?: "",
+                    role = o.s("role") ?: "",
+                    enabled = o.get("enabled")?.takeIf { it.isJsonPrimitive }?.asBoolean ?: true,
+                ))
+            }
+            f.delete()
+        } catch (_: Exception) { }
     }
 
     // ================= AGENTS =================
