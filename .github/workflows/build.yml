@@ -31,8 +31,7 @@ jobs:
         env:
           KS: ${{ secrets.NEXUS_KEYSTORE_B64 }}
         run: |
-          mkdir -p "$HOME/.android"
-          echo "$KS" | base64 -d > "$HOME/.android/debug.keystore"
+          echo "$KS" | base64 -d > app/debug.keystore
 
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon

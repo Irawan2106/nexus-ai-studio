@@ -17,6 +17,19 @@ android {
         versionName = "1.2"
     }
 
+    signingConfigs {
+        getByName("debug") {
+            // CI restores a fixed keystore to app/debug.keystore; local builds
+            // without it fall back to the default ~/.android/debug.keystore.
+            val ks = file("debug.keystore")
+            if (ks.exists()) {
+                storeFile = ks
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
     buildTypes {
         release {
             isMinifyEnabled = false

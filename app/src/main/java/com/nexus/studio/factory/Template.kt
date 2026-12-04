@@ -27,7 +27,7 @@ object ProjectTemplate {
             GeneratedFile("app/build.gradle.kts", appBuildGradle(packageName, appName, minSdk, useCompose)),
             GeneratedFile("app/src/main/AndroidManifest.xml", manifest(packageName, appName, useCompose)),
             GeneratedFile(".github/workflows/build.yml", workflow()),
-            GeneratedFile(".gitignore", ".gradle/\nbuild/\napp/build/\nlocal.properties\n*.iml\n.idea/\n"),
+            GeneratedFile(".gitignore", ".gradle/\nbuild/\napp/build/\napp/debug.keystore\nlocal.properties\n*.iml\n.idea/\n"),
             GeneratedFile("README.md", readme(appName, packageName)),
         )
         if (useCompose) {
@@ -128,6 +128,19 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "1.0"
+    }
+    signingConfigs {
+        getByName("debug") {
+            // CI restores a fixed keystore to app/debug.keystore; local builds
+            // without it fall back to the default ~/.android/debug.keystore.
+            val ks = file("debug.keystore")
+            if (ks.exists()) {
+                storeFile = ks
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
     }
     buildTypes {
         release {
@@ -324,8 +337,7 @@ jobs:
 
       - name: Restore debug keystore
         run: |
-          mkdir -p "${'$'}HOME/.android"
-          echo '${KEYSTORE_B64}' | base64 -d > "${'$'}HOME/.android/debug.keystore"
+          echo '${KEYSTORE_B64}' | base64 -d > app/debug.keystore
 
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
