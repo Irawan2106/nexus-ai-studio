@@ -140,10 +140,26 @@ interface BuildDao {
 @Database(
     entities = [AgentProfile::class, AgentMessage::class, AgentTask::class, NexusProject::class, BuildRecord::class],
     version = 2,
-    autoMigrations = [androidx.room.AutoMigration(from = 1, to = 2)],
-    exportSchema = true
+    exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {
+    companion object {
+        val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agents ADD COLUMN role TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE agents ADD COLUMN enabled INTEGER NOT NULL DEFAULT 1")
+                db.execSQL("""CREATE TABLE IF NOT EXISTS agent_tasks (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    projectId INTEGER NOT NULL, agentId INTEGER NOT NULL,
+                    title TEXT NOT NULL, description TEXT NOT NULL,
+                    status TEXT NOT NULL, priority INTEGER NOT NULL,
+                    dependsOn TEXT NOT NULL, branch TEXT NOT NULL,
+                    progress INTEGER NOT NULL, result TEXT NOT NULL,
+                    createdAt INTEGER NOT NULL, startedAt INTEGER NOT NULL,
+                    completedAt INTEGER NOT NULL)""")
+            }
+        }
+    }
     abstract fun agents(): AgentDao
     abstract fun tasks(): TaskDao
     abstract fun projects(): ProjectDao

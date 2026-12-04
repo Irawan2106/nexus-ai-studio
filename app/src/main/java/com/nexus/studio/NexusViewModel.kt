@@ -533,6 +533,7 @@ object NexusDatabaseHolder {
     fun get(app: Application): NexusDatabase =
         instance ?: synchronized(this) {
             instance ?: androidx.room.Room.databaseBuilder(app, NexusDatabase::class.java, "nexus.db")
+                .addMigrations(NexusDatabase.MIGRATION_1_2)
                 .build().also { instance = it }
         }
 }
