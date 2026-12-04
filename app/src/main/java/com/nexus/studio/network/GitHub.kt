@@ -137,7 +137,7 @@ interface AgentApi {
 class AgentClient {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
+        .readTimeout(600, TimeUnit.SECONDS)
         .build()
 
     val api: AgentApi = Retrofit.Builder()

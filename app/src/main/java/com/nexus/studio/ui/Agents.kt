@@ -299,6 +299,8 @@ private val PROVIDER_PRESETS = listOf(
     Triple("xAI Grok", "https://api.x.ai/v1", "grok-3-mini"),
     Triple("Groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b"),
     Triple("OpenRouter", "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free"),
+    Triple("Devin Local", "http://127.0.0.1:8787/v1", "devin"),
+    Triple("OpenCode Local", "http://127.0.0.1:8787/v1", "opencode"),
 )
 
 @Composable
