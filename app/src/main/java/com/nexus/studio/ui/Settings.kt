@@ -68,7 +68,7 @@ fun SettingsScreen(vm: NexusViewModel) {
 
         NexusCard {
             Text("Tentang", style = MaterialTheme.typography.titleSmall)
-            Text("NEXUS AI Studio v1.1 — AI Agent Hub + Automated APK Factory. " +
+            Text("NEXUS AI Studio v${com.nexus.studio.BuildConfig.VERSION_NAME} — AI Agent Hub + Automated APK Factory. " +
                 "Build APK lewat GitHub Actions di repo hasil generate.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant)
