@@ -216,20 +216,18 @@ private fun BuildCard(vm: NexusViewModel, project: NexusProject, b: BuildRecord,
                 val ctx = LocalContext.current
                 TextButton(onClick = {
                     vm.apkContentUri(b)?.let { uri ->
-                        val i = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                        fun installIntent(pkg: String?) = android.content.Intent(
+                            android.content.Intent.ACTION_VIEW
+                        ).apply {
                             setDataAndType(uri, "application/vnd.android.package-archive")
-                            setPackage("com.google.android.packageinstaller")
+                            pkg?.let { setPackage(it) }
+                            clipData = android.content.ClipData.newUri(
+                                ctx.contentResolver, "apk", uri)
                             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        runCatching { ctx.startActivity(i) }.onFailure {
-                            val j = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                                setDataAndType(uri, "application/vnd.android.package-archive")
-                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                            runCatching { ctx.startActivity(j) }
-                        }
+                        runCatching { ctx.startActivity(installIntent("com.google.android.packageinstaller")) }
+                            .onFailure { runCatching { ctx.startActivity(installIntent(null)) } }
                     }
                 }) { Text("Install") }
             } else if (b.status == "completed" && b.conclusion == "success" && b.apkPath.isBlank()) {
