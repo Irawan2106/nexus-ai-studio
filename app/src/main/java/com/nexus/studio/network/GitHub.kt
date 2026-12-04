@@ -88,6 +88,13 @@ interface GitHubApi {
         @Path("artifactId") artifactId: Long,
         @Path("fmt") fmt: String = "zip",
     ): ResponseBody
+
+    @GET("repos/{owner}/{repo}/contents/{path}")
+    suspend fun contents(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("path") path: String,
+    ): com.google.gson.JsonElement
 }
 
 class GitHubClient(private val tokenProvider: () -> String) {
@@ -152,7 +159,9 @@ class AgentClient {
             addProperty("model", model.ifBlank { "gpt-4o-mini" })
             add("messages", msgs)
         }
-        val url = baseUrl.trimEnd('/') + "/chat/completions"
+        var normalized = baseUrl.trim().trimEnd('/')
+        if (!normalized.startsWith("http")) normalized = "https://$normalized"
+        val url = "$normalized/chat/completions"
         val auth = if (apiKey.isNotBlank()) "Bearer $apiKey" else ""
         val resp = api.chat(url, auth, body)
         return resp.getAsJsonArray("choices")

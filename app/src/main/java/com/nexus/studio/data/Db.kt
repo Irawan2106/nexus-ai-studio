@@ -43,7 +43,8 @@ data class NexusProject(
     val repoUrl: String = "",
     val createdAt: Long = System.currentTimeMillis(),
 ) {
-    val repoFullName: String get() = "$repoOwner/$repoName"
+    val repoFullName: String
+        get() = if (repoOwner.isBlank() || repoName.isBlank()) "" else "$repoOwner/$repoName"
 }
 
 @Entity(tableName = "builds")
@@ -92,6 +93,7 @@ interface BuildDao {
     @Query("UPDATE builds SET apkFileName=:apk, apkPath=:path, updatedAt=:updatedAt WHERE id=:id")
     suspend fun setApk(id: Long, apk: String, path: String, updatedAt: Long)
     @Query("SELECT * FROM builds WHERE projectId=:projectId ORDER BY createdAt DESC") fun builds(projectId: Long): Flow<List<BuildRecord>>
+    @Query("DELETE FROM builds WHERE projectId=:projectId") suspend fun deleteForProject(projectId: Long)
     @Query("SELECT * FROM builds ORDER BY createdAt DESC LIMIT 50") fun recent(): Flow<List<BuildRecord>>
     @Query("SELECT * FROM builds WHERE id=:id") suspend fun byId(id: Long): BuildRecord?
 }

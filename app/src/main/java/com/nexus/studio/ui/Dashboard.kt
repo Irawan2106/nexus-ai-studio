@@ -102,9 +102,10 @@ fun DashboardScreen(vm: NexusViewModel, nav: NavHostController) {
                 Text("Recent activity", style = MaterialTheme.typography.titleSmall)
                 if (builds.isEmpty()) Text("Belum ada build.",
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
+                val nameById = projects.associate { it.id to it.name }
                 builds.take(5).forEach { b ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        Text("Build #${b.runNumber} · project ${b.projectId}")
+                        Text("Build #${b.runNumber} · ${nameById[b.projectId] ?: "project ${b.projectId}"}")
                         StatusChip(if (b.status == "completed") b.conclusion.ifBlank { "completed" } else b.status)
                     }
                 }

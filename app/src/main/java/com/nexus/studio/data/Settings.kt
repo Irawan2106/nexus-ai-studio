@@ -28,4 +28,11 @@ class Settings(context: Context) {
     }
 
     val hasGithubToken: Boolean get() = _githubToken.value.isNotBlank()
+
+    // Per-agent API keys live here (encrypted), not in Room.
+    fun agentKey(id: Long): String = prefs.getString("agent_key_$id", "") ?: ""
+    fun setAgentKey(id: Long, key: String) {
+        prefs.edit().putString("agent_key_$id", key.trim()).apply()
+    }
+    fun clearAgentKey(id: Long) { prefs.edit().remove("agent_key_$id").apply() }
 }

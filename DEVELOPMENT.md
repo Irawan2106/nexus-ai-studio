@@ -13,15 +13,34 @@
 - [ ] Stage 9: E2E test (requires GitHub PAT on device)
 - [ ] Stage 10: APK artifact (GitHub Actions)
 
+## Audit fixes (v1.1)
+
+- `downloadApk` now matches the `app-apk` artifact to the specific workflow run
+  (`workflow_run.id == build.runId`) — previously picked any artifact with that name.
+- `repoFullName` returns "" when repo is unset; trigger/files/install buttons disable correctly.
+- `triggerBuild` matches the dispatched run by `created_at` + `workflow_dispatch` event
+  (retries 6×5s) instead of grabbing the latest run blindly.
+- `pollBuilds` capped at 240 iterations (~40 min) instead of polling forever.
+- Agent cancel now really cancels the in-flight HTTP job (`agentJobs` map); one active
+  task per agent; stale "working" statuses reset to "failed" on app start.
+- Agent API keys moved out of Room into EncryptedSharedPreferences (`agent_key_<id>`);
+  edit form keeps the stored key when the field is left blank. Field uses password mask.
+- Agent delete button added (edit dialog). Project rename/delete UI added; delete cascades builds.
+- Repo file browser added (GitHub Contents API): browse dirs, view text files (base64, 60 KB cap).
+- Downloaded APKs can be installed directly via FileProvider (`Install` button on build card).
+- Package ID validated before repo creation; agent baseUrl auto-prepends `https://`.
+- Dashboard "Recent activity" shows project names instead of raw IDs.
+
 ## Known limitations
 
 - Agent "tasks" are single-turn chat calls to an OpenAI-compatible endpoint; no persistent agent
-  process or cancellation of in-flight HTTP (cancel marks status only).
+  process. Cancel aborts the HTTP request and marks status cancelled.
 - GitHub token is required for Factory/Projects features; stored encrypted via EncryptedSharedPreferences.
 - Build logs fetched per-job via `/actions/jobs/{id}/logs`; run-level zip logs not implemented.
-- APK download extracts `app-debug.apk` from the `app-apk` artifact zip to
-  `Android/data/com.nexus.studio/files/apks/`.
+- APK download extracts the `.apk` entry from the `app-apk` artifact zip to
+  `Android/data/com.nexus.studio/files/apks/`; install via FileProvider intent.
 - Generated template projects are minimal (single-activity Compose or XML).
+- Room `agents.apiKey` column is legacy/unused — real keys live in encrypted prefs.
 
 ## Build
 

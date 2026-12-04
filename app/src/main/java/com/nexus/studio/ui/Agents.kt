@@ -94,12 +94,12 @@ fun AgentsScreen(vm: NexusViewModel, nav: NavHostController) {
     }
 
     if (showAdd) {
-        AgentFormDialog(null, onDismiss = { showAdd = false }) { agent ->
+        AgentFormDialog(vm, null, onDismiss = { showAdd = false }) { agent ->
             vm.saveAgent(agent); showAdd = false
         }
     }
     editing?.let { a ->
-        AgentFormDialog(a, onDismiss = { editing = null }) { agent ->
+        AgentFormDialog(vm, a, onDismiss = { editing = null }) { agent ->
             vm.saveAgent(agent); editing = null
         }
     }
@@ -193,7 +193,7 @@ private fun MessageBubble(m: AgentMessage) {
 }
 
 @Composable
-fun AgentFormDialog(existing: AgentProfile?, onDismiss: () -> Unit, onSave: (AgentProfile) -> Unit) {
+fun AgentFormDialog(vm: NexusViewModel, existing: AgentProfile?, onDismiss: () -> Unit, onSave: (AgentProfile) -> Unit) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
     var baseUrl by remember { mutableStateOf(existing?.baseUrl ?: "https://api.openai.com/v1") }
     var apiKey by remember { mutableStateOf(existing?.apiKey ?: "") }
@@ -207,7 +207,12 @@ fun AgentFormDialog(existing: AgentProfile?, onDismiss: () -> Unit, onSave: (Age
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Nama") }, singleLine = true)
                 OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text("Base URL (OpenAI-compatible)") }, singleLine = true)
-                OutlinedTextField(apiKey, { apiKey = it }, label = { Text("API key") }, singleLine = true)
+                OutlinedTextField(
+                    apiKey, { apiKey = it },
+                    label = { Text(if (existing == null) "API key" else "API key (kosong = tidak diubah)") },
+                    singleLine = true,
+                    visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
+                )
                 OutlinedTextField(model, { model = it }, label = { Text("Model") }, singleLine = true,
                     placeholder = { Text("cth: gpt-4o-mini") })
                 OutlinedTextField(system, { system = it }, label = { Text("System prompt (opsional)") },
@@ -223,6 +228,15 @@ fun AgentFormDialog(existing: AgentProfile?, onDismiss: () -> Unit, onSave: (Age
                 ))
             }, enabled = baseUrl.isNotBlank()) { Text("Simpan") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } }
+        dismissButton = {
+            Row {
+                if (existing != null) {
+                    TextButton(onClick = {
+                        vm.deleteAgent(existing.id); onDismiss()
+                    }) { Text("Hapus", color = MaterialTheme.colorScheme.error) }
+                }
+                TextButton(onClick = onDismiss) { Text("Batal") }
+            }
+        }
     )
 }

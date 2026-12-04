@@ -18,9 +18,13 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import java.io.File
 import java.io.FileOutputStream
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import java.util.zip.ZipInputStream
 
 class NexusViewModel(app: Application) : AndroidViewModel(app) {
@@ -37,53 +41,87 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
     val notice: StateFlow<String> = _notice
     private fun say(msg: String) { _notice.value = msg }
 
-    // ================= AGENTS =================
+    // In-flight agent HTTP jobs so cancel actually aborts the request.
+    private val agentJobs = mutableMapOf<Long, Job>()
 
-    fun saveAgent(a: AgentProfile) = viewModelScope.launch {
-        if (a.id == 0L) db.agents().insertAgent(a) else
-            db.agents().updateAgent(a.id, a.name, a.baseUrl, a.apiKey, a.model, a.systemPrompt)
-    }
-
-    fun deleteAgent(id: Long) = viewModelScope.launch {
-        db.agents().deleteAgent(id); db.agents().clearMessages(id)
-    }
-
-    fun sendTask(agentId: Long, text: String) = viewModelScope.launch {
-        val agent = db.agents().agents().first().firstOrNull { it.id == agentId }
-            ?: return@launch
-        db.agents().setStatus(agentId, "working")
-        db.agents().insertMessage(AgentMessage(agentId = agentId, role = "user", content = text))
-        try {
-            val history = db.agents().messages(agentId).first()
-                .takeLast(30)
-                .map { m ->
-                    val role = when (m.role) {
-                        "assistant" -> "assistant"
-                        "system" -> "system"
-                        else -> "user"
-                    }
-                    role to m.content
-                }.toMutableList()
-            if (agent.systemPrompt.isNotBlank()) {
-                history.add(0, "system" to agent.systemPrompt)
+    init {
+        // If the process died mid-task, don't leave agents stuck on "working".
+        viewModelScope.launch {
+            db.agents().agents().first().filter { it.status == "working" }.forEach {
+                db.agents().setStatus(it.id, "failed")
             }
-            val reply = agentClient.sendChat(agent.baseUrl, agent.apiKey, agent.model, history)
-            db.agents().insertMessage(AgentMessage(agentId = agentId, role = "assistant", content = reply))
-            db.agents().setStatus(agentId, "done")
-        } catch (e: CancellationException) {
-            db.agents().setStatus(agentId, "cancelled")
-            throw e
-        } catch (e: Exception) {
-            db.agents().setStatus(agentId, "failed")
-            db.agents().insertMessage(
-                AgentMessage(agentId = agentId, role = "assistant",
-                    content = "Error: ${e.message ?: e.javaClass.simpleName}")
-            )
         }
     }
 
-    fun cancelTask(agentId: Long) = viewModelScope.launch {
-        db.agents().setStatus(agentId, "cancelled")
+    // ================= AGENTS =================
+
+    fun saveAgent(a: AgentProfile) = viewModelScope.launch {
+        if (a.apiKey.isNotBlank()) {
+            // Store the real key encrypted; the Room row keeps an empty field.
+            if (a.id == 0L) {
+                val id = db.agents().insertAgent(a.copy(apiKey = ""))
+                settings.setAgentKey(id, a.apiKey)
+            } else {
+                db.agents().updateAgent(a.id, a.name, a.baseUrl, "", a.model, a.systemPrompt)
+                settings.setAgentKey(a.id, a.apiKey)
+            }
+        } else if (a.id == 0L) {
+            db.agents().insertAgent(a.copy(apiKey = ""))
+        } else {
+            db.agents().updateAgent(a.id, a.name, a.baseUrl, "", a.model, a.systemPrompt)
+        }
+    }
+
+    fun deleteAgent(id: Long) = viewModelScope.launch {
+        agentJobs.remove(id)?.cancel()
+        db.agents().deleteAgent(id); db.agents().clearMessages(id)
+        settings.clearAgentKey(id)
+    }
+
+    fun sendTask(agentId: Long, text: String) {
+        agentJobs.remove(agentId)?.cancel() // one active task per agent
+        val job = viewModelScope.launch {
+            val agent = db.agents().agents().first().firstOrNull { it.id == agentId }
+                ?: return@launch
+            db.agents().setStatus(agentId, "working")
+            db.agents().insertMessage(AgentMessage(agentId = agentId, role = "user", content = text))
+            try {
+                val history = db.agents().messages(agentId).first()
+                    .takeLast(30)
+                    .map { m ->
+                        val role = when (m.role) {
+                            "assistant" -> "assistant"
+                            "system" -> "system"
+                            else -> "user"
+                        }
+                        role to m.content
+                    }.toMutableList()
+                if (agent.systemPrompt.isNotBlank()) {
+                    history.add(0, "system" to agent.systemPrompt)
+                }
+                val apiKey = settings.agentKey(agentId).ifBlank { agent.apiKey }
+                val reply = agentClient.sendChat(agent.baseUrl, apiKey, agent.model, history)
+                db.agents().insertMessage(AgentMessage(agentId = agentId, role = "assistant", content = reply))
+                db.agents().setStatus(agentId, "done")
+            } catch (e: CancellationException) {
+                db.agents().setStatus(agentId, "cancelled")
+                throw e
+            } catch (e: Exception) {
+                db.agents().setStatus(agentId, "failed")
+                db.agents().insertMessage(
+                    AgentMessage(agentId = agentId, role = "assistant",
+                        content = "Error: ${e.message ?: e.javaClass.simpleName}")
+                )
+            } finally {
+                agentJobs.remove(agentId)
+            }
+        }
+        agentJobs[agentId] = job
+    }
+
+    fun cancelTask(agentId: Long) {
+        agentJobs.remove(agentId)?.cancel()
+        viewModelScope.launch { db.agents().setStatus(agentId, "cancelled") }
     }
 
     // ================= GITHUB =================
@@ -112,6 +150,9 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         _busy.value = "create-project"
         try {
             if (!settings.hasGithubToken) { say("Set GitHub token dulu di Settings"); onDone(null); return@launch }
+            if (!Regex("^[a-zA-Z][a-zA-Z0-9_]*(\\.[a-zA-Z][a-zA-Z0-9_]*)+$").matches(packageName)) {
+                say("Package ID tidak valid (format: com.example.app)"); onDone(null); return@launch
+            }
             val repoName = name.lowercase().replace(Regex("[^a-z0-9]+"), "-")
                 .trim('-').ifBlank { "app-${System.currentTimeMillis() % 100000}" }
             val repo = gh.api.createRepo(JsonObject().apply {
@@ -144,18 +185,39 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             _busy.value = "trigger-build"
             try {
                 val parts = project.repoFullName.split("/")
+                if (parts.size != 2 || parts[0].isBlank()) {
+                    say("Project belum punya repo GitHub"); onResult(null); return@launch
+                }
+                val since = System.currentTimeMillis() - 15_000
                 gh.dispatch(parts[0], parts[1])
-                // find the run that just started
-                delay(4000)
-                val runsJson = gh.api.runs(parts[0], parts[1], 1)
-                val run = runsJson.getAsJsonArray("workflow_runs").get(0).asJsonObject
+                // find the run that just started — match by creation time to avoid
+                // grabbing an older run while the new one is still registering
+                var run: com.google.gson.JsonObject? = null
+                val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                    timeZone = TimeZone.getTimeZone("UTC")
+                }
+                repeat(6) {
+                    if (run == null) {
+                        delay(5000)
+                        val runsJson = gh.api.runs(parts[0], parts[1], 5)
+                        val arr = runsJson.get("workflow_runs")
+                            ?.takeIf { it.isJsonArray }?.asJsonArray ?: return@repeat
+                        for (i in 0 until arr.size()) {
+                            val r = arr.get(i).asJsonObject
+                            val created = r.get("created_at")?.asString ?: continue
+                            val t = try { iso.parse(created)?.time ?: 0L } catch (_: Exception) { 0L }
+                            if (t >= since && r.s("event") == "workflow_dispatch") { run = r; break }
+                        }
+                    }
+                }
+                val r = run ?: throw Exception("Build run tidak muncul di GitHub setelah dispatch")
                 val build = BuildRecord(
                     projectId = project.id,
-                    runId = run.get("id").asLong,
-                    runNumber = run.get("run_number").asInt,
-                    status = run.s("status") ?: "queued",
-                    conclusion = run.s("conclusion") ?: "",
-                    htmlUrl = run.get("html_url")?.asString ?: "",
+                    runId = r.get("id").asLong,
+                    runNumber = r.get("run_number").asInt,
+                    status = r.s("status") ?: "queued",
+                    conclusion = r.s("conclusion") ?: "",
+                    htmlUrl = r.get("html_url")?.asString ?: "",
                 )
                 db.builds().insertBuild(build)
                 say("Build #${build.runNumber} ter-trigger")
@@ -166,13 +228,12 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             } finally { _busy.value = "" }
         }
 
-    /** Poll GitHub for the latest state of every non-finished build of a project. */
+    /** Poll GitHub for the state of every non-finished build of a project. Capped at ~40 min. */
     fun pollBuilds(project: NexusProject) = viewModelScope.launch {
+        if (project.repoFullName.isBlank()) return@launch
         val parts = project.repoFullName.split("/")
-        // collect current builds
-        var active = true
-        while (active) {
-            active = false
+        repeat(240) {
+            var active = false
             db.builds().builds(project.id).first().forEach { b ->
                 if (b.status != "completed") {
                     active = true
@@ -187,7 +248,8 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                     } catch (_: Exception) { }
                 }
             }
-            if (active) delay(10000)
+            if (!active) return@launch
+            delay(10000)
         }
     }
 
@@ -215,11 +277,20 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 val parts = project.repoFullName.split("/")
                 val arts = gh.api.artifacts(parts[0], parts[1]).getAsJsonArray("artifacts")
                 var artifactId = -1L
+                // Match the artifact produced by THIS run — older "app-apk" artifacts
+                // from previous builds must not be picked up.
                 for (i in 0 until arts.size()) {
                     val a = arts.get(i).asJsonObject
-                    if (a.s("name") == "app-apk") { artifactId = a.get("id").asLong; break }
+                    val wr = a.get("workflow_run")?.takeIf { it.isJsonObject }?.asJsonObject
+                    val wrId = wr?.get("id")?.takeIf { it.isJsonPrimitive }?.asLong ?: -1L
+                    if (a.s("name") == "app-apk" && wrId == build.runId) {
+                        artifactId = a.get("id").asLong; break
+                    }
                 }
-                if (artifactId < 0) { say("Artifact 'app-apk' tidak ditemukan"); onDone(null); return@launch }
+                if (artifactId < 0) {
+                    say("Artifact 'app-apk' untuk run ini tidak ditemukan (mungkin expired)")
+                    onDone(null); return@launch
+                }
                 val zipBody = gh.api.artifactZip(parts[0], parts[1], artifactId, "zip")
                 val dir = File(getApplication<Application>().getExternalFilesDir(null), "apks").apply { mkdirs() }
                 val out = File(dir, "${project.name}-${build.runNumber}.apk")
@@ -245,7 +316,66 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         }
 
     fun renameProject(id: Long, name: String) = viewModelScope.launch { db.projects().rename(id, name) }
-    fun deleteProject(id: Long) = viewModelScope.launch { db.projects().delete(id) }
+    fun deleteProject(id: Long) = viewModelScope.launch {
+        db.builds().deleteForProject(id); db.projects().delete(id)
+    }
+
+    // ================= REPO FILE BROWSER =================
+
+    /** List a directory in the project's repo. path="" lists root. Returns (name, isDir, path). */
+    fun listRepoFiles(project: NexusProject, path: String,
+                      onResult: (List<Triple<String, Boolean, String>>) -> Unit) =
+        viewModelScope.launch {
+            try {
+                val parts = project.repoFullName.split("/")
+                val p = path.trim('/')
+                val el = gh.api.contents(parts[0], parts[1], p)
+                val out = mutableListOf<Triple<String, Boolean, String>>()
+                if (el.isJsonArray) {
+                    el.asJsonArray.forEach { item ->
+                        val o = item.asJsonObject
+                        val name = o.s("name") ?: return@forEach
+                        val type = o.s("type") ?: "file"
+                        val itemPath = o.s("path") ?: "$p/$name".trim('/')
+                        out += Triple(name, type == "dir", itemPath)
+                    }
+                } else if (el.isJsonObject) {
+                    val o = el.asJsonObject
+                    out += Triple(o.s("name") ?: path, o.s("type") != "dir", path)
+                }
+                out.sortWith(compareBy({ !it.second }, { it.first }))
+                onResult(out)
+            } catch (e: Exception) {
+                say("Gagal list files: ${e.message}")
+                onResult(emptyList())
+            }
+        }
+
+    /** Read a text file from the repo (base64-decoded, capped at 60 KB). */
+    fun readRepoFile(project: NexusProject, path: String, onResult: (String) -> Unit) =
+        viewModelScope.launch {
+            try {
+                val parts = project.repoFullName.split("/")
+                val o = gh.api.contents(parts[0], parts[1], path.trim('/')).asJsonObject
+                val content = o.s("content")?.replace("\n", "") ?: ""
+                val bytes = android.util.Base64.decode(content, android.util.Base64.DEFAULT)
+                val text = String(bytes, Charsets.UTF_8)
+                onResult(if (text.length > 60_000) text.take(60_000) + "\n…(dipotong)" else text)
+            } catch (e: Exception) {
+                onResult("Error: ${e.message}")
+            }
+        }
+
+    /** Absolute path of a downloaded APK for this build, or null. */
+    fun apkFile(build: BuildRecord): File? =
+        build.apkPath.takeIf { it.isNotBlank() }?.let { File(it).takeIf { f -> f.exists() } }
+
+    /** content:// URI for installing a downloaded APK via FileProvider. */
+    fun apkContentUri(build: BuildRecord): android.net.Uri? {
+        val f = apkFile(build) ?: return null
+        return androidx.core.content.FileProvider.getUriForFile(
+            getApplication(), "com.nexus.studio.fileprovider", f)
+    }
 }
 
 object NexusDatabaseHolder {
