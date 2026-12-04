@@ -9,3 +9,5 @@
 - JsonNull-safe GitHub field reads: private `JsonObject.s(key)` in NexusViewModel.kt.
 - Kotlin raw strings in Template.kt: escape `$` as `${'$'}` for shell vars in generated YAML.
 - Verify APK: `gh run list` / `gh run download <id> -n nexus-apk`.
+- V2: `agent_tasks` table + `tasks` nav route (Tasks.kt). Task execution is chat-based (OpenAI-compatible endpoints) — no real git/file isolation; `branch` field is metadata only. `runReadyTasks`/`autoPlan`/`launchTask` live in NexusViewModel. Agent roles: architect|ui|backend, `enabled` toggle, API keys stay in EncryptedSharedPreferences (`agent_key_<id>`).
+- Dashboard (ui/Dashboard.kt) collects all Room Flows directly — keep it reactive, no fake stats.

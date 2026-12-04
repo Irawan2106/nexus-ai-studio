@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.google.gson.JsonObject
 import com.nexus.studio.data.AgentMessage
 import com.nexus.studio.data.AgentProfile
+import com.nexus.studio.data.AgentTask
 import com.nexus.studio.data.BuildRecord
 import com.nexus.studio.data.NexusDatabase
 import com.nexus.studio.data.NexusProject
@@ -21,6 +22,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.first
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -62,14 +64,18 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 val id = db.agents().insertAgent(a.copy(apiKey = ""))
                 settings.setAgentKey(id, a.apiKey)
             } else {
-                db.agents().updateAgent(a.id, a.name, a.baseUrl, "", a.model, a.systemPrompt)
+                db.agents().updateAgent(a.id, a.name, a.baseUrl, "", a.model, a.systemPrompt, a.role, a.enabled)
                 settings.setAgentKey(a.id, a.apiKey)
             }
         } else if (a.id == 0L) {
             db.agents().insertAgent(a.copy(apiKey = ""))
         } else {
-            db.agents().updateAgent(a.id, a.name, a.baseUrl, "", a.model, a.systemPrompt)
+            db.agents().updateAgent(a.id, a.name, a.baseUrl, "", a.model, a.systemPrompt, a.role, a.enabled)
         }
+    }
+
+    fun setAgentEnabled(id: Long, enabled: Boolean) = viewModelScope.launch {
+        db.agents().setEnabled(id, enabled)
     }
 
     fun deleteAgent(id: Long) = viewModelScope.launch {
@@ -270,46 +276,79 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
 
+    /**
+     * Download the app-apk artifact for a specific run.
+     * The artifacts/{id}/zip endpoint 302-redirects to Azure blob storage — needs
+     * generous timeouts, retries with backoff, and partial-file cleanup.
+     */
     fun downloadApk(build: BuildRecord, project: NexusProject, onDone: (File?) -> Unit) =
         viewModelScope.launch {
             _busy.value = "download-apk"
+            val dir = File(getApplication<Application>().getExternalFilesDir(null), "apks").apply { mkdirs() }
+            val out = File(dir, "${project.name}-${build.runNumber}.apk")
             try {
                 val parts = project.repoFullName.split("/")
-                val arts = gh.api.artifacts(parts[0], parts[1]).getAsJsonArray("artifacts")
+                // 1) resolve artifact id for THIS run (retry: list can lag right after completion)
                 var artifactId = -1L
-                // Match the artifact produced by THIS run — older "app-apk" artifacts
-                // from previous builds must not be picked up.
-                for (i in 0 until arts.size()) {
-                    val a = arts.get(i).asJsonObject
-                    val wr = a.get("workflow_run")?.takeIf { it.isJsonObject }?.asJsonObject
-                    val wrId = wr?.get("id")?.takeIf { it.isJsonPrimitive }?.asLong ?: -1L
-                    if (a.s("name") == "app-apk" && wrId == build.runId) {
-                        artifactId = a.get("id").asLong; break
-                    }
+                repeat(3) { attempt ->
+                    try {
+                        val arts = gh.api.artifacts(parts[0], parts[1]).getAsJsonArray("artifacts")
+                        for (i in 0 until arts.size()) {
+                            val a = arts.get(i).asJsonObject
+                            val wr = a.get("workflow_run")?.takeIf { it.isJsonObject }?.asJsonObject
+                            val wrId = wr?.get("id")?.takeIf { it.isJsonPrimitive }?.asLong ?: -1L
+                            if (a.s("name") == "app-apk" && wrId == build.runId) {
+                                artifactId = a.get("id").asLong; break
+                            }
+                        }
+                    } catch (_: Exception) { }
+                    if (artifactId < 0 && attempt < 2) delay(3000L * (attempt + 1))
                 }
                 if (artifactId < 0) {
-                    say("Artifact 'app-apk' untuk run ini tidak ditemukan (mungkin expired)")
+                    say("Artifact 'app-apk' untuk run ini tidak ditemukan/expired — buka GitHub ↗")
                     onDone(null); return@launch
                 }
-                val zipBody = gh.api.artifactZip(parts[0], parts[1], artifactId, "zip")
-                val dir = File(getApplication<Application>().getExternalFilesDir(null), "apks").apply { mkdirs() }
-                val out = File(dir, "${project.name}-${build.runNumber}.apk")
-                ZipInputStream(zipBody.byteStream()).use { zis ->
-                    var entry = zis.nextEntry
-                    while (entry != null) {
-                        if (entry.name.endsWith(".apk") && !entry.isDirectory) {
-                            FileOutputStream(out).use { fos -> zis.copyTo(fos) }
-                            break
+                // 2) stream zip with retries; the redirect target is a signed Azure URL
+                var lastErr: String? = null
+                var ok = false
+                repeat(3) { attempt ->
+                    try {
+                        val zipBody = gh.api.artifactZip(parts[0], parts[1], artifactId, "zip")
+                        var found = false
+                        ZipInputStream(zipBody.byteStream()).use { zis ->
+                            var entry = zis.nextEntry
+                            while (entry != null) {
+                                if (entry.name.endsWith(".apk") && !entry.isDirectory) {
+                                    FileOutputStream(out).use { fos -> zis.copyTo(fos) }
+                                    found = true; break
+                                }
+                                entry = zis.nextEntry
+                            }
                         }
-                        entry = zis.nextEntry
+                        // verify: non-empty + ZIP/APK magic
+                        if (found && out.length() > 100_000) {
+                            FileInputStream(out).use { fis ->
+                                val magic = ByteArray(2); fis.read(magic)
+                                if (magic[0] == 'P'.code.toByte() && magic[1] == 'K'.code.toByte()) ok = true
+                            }
+                        }
+                        if (!ok) { out.delete(); lastErr = "APK tidak valid di artifact" }
+                    } catch (e: Exception) {
+                        out.delete() // never keep partial downloads
+                        lastErr = e.message ?: e.javaClass.simpleName
                     }
+                    if (!ok && attempt < 2) delay(2000L * (attempt + 1))
                 }
-                if (out.exists() && out.length() > 0) {
+                if (ok) {
                     db.builds().setApk(build.id, out.name, out.absolutePath, System.currentTimeMillis())
                     say("APK tersimpan: ${out.absolutePath}")
                     onDone(out)
-                } else { say("APK tidak ada di artifact"); onDone(null) }
+                } else {
+                    say("Download gagal: $lastErr — coba lagi atau buka GitHub ↗")
+                    onDone(null)
+                }
             } catch (e: Exception) {
+                out.delete()
                 say("Download gagal: ${e.message}")
                 onDone(null)
             } finally { _busy.value = "" }
@@ -317,7 +356,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
 
     fun renameProject(id: Long, name: String) = viewModelScope.launch { db.projects().rename(id, name) }
     fun deleteProject(id: Long) = viewModelScope.launch {
-        db.builds().deleteForProject(id); db.projects().delete(id)
+        db.builds().deleteForProject(id); db.tasks().deleteForProject(id); db.projects().delete(id)
     }
 
     // ================= REPO FILE BROWSER =================
@@ -375,6 +414,117 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         val f = apkFile(build) ?: return null
         return androidx.core.content.FileProvider.getUriForFile(
             getApplication(), "com.nexus.studio.fileprovider", f)
+    }
+
+    // ================= TASK ORCHESTRATION =================
+
+    fun addTask(t: AgentTask) = viewModelScope.launch { db.tasks().insertTask(t) }
+    fun deleteTask(id: Long) = viewModelScope.launch { db.tasks().deleteTask(id) }
+
+    /** Dispatch all tasks whose dependencies are completed, up to `maxParallel` at once. */
+    fun runReadyTasks(maxParallel: Int = 3) = viewModelScope.launch {
+        val agents = db.agents().agents().first().filter { it.enabled }
+        if (agents.isEmpty()) { say("Belum ada agent aktif — tambahkan agent dulu"); return@launch }
+        var running = db.tasks().openTasks().count { it.status == "running" }
+        for (t in db.tasks().openTasks().sortedBy { it.priority }) {
+            if (running >= maxParallel) break
+            if (t.status == "running") { running++; continue }
+            if (!depsDone(t)) { db.tasks().updateProgress(t.id, "waiting", t.progress); continue }
+            val agent = agents.firstOrNull { it.id == t.agentId && it.status != "working" }
+                ?: agents.firstOrNull { it.status != "working" }
+                ?: continue
+            if (agent.id != t.agentId && t.agentId != 0L) continue // keep manual assignment strict
+            launchTask(t.id, agent.id)
+            running++
+        }
+    }
+
+    private suspend fun depsDone(t: AgentTask): Boolean {
+        if (t.dependsOn.isBlank()) return true
+        return t.dependsOn.split(',').all { dep ->
+            val d = dep.trim().toLongOrNull() ?: return@all true
+            db.tasks().byId(d)?.status == "completed"
+        }
+    }
+
+    private fun launchTask(taskId: Long, agentId: Long) {
+        val job = viewModelScope.launch {
+            val task = db.tasks().byId(taskId) ?: return@launch
+            val agent = db.agents().agents().first().firstOrNull { it.id == agentId } ?: return@launch
+            db.tasks().updateTask(taskId, "running", agentId, 10, "", System.currentTimeMillis(), 0)
+            db.tasks().updateProgress(taskId, "running", 50)
+            db.agents().setStatus(agentId, "working")
+            try {
+                val sysPrompt = buildString {
+                    append(agent.systemPrompt.ifBlank { "You are a coding agent." })
+                    append("\n\nTASK: ").append(task.title)
+                    if (task.description.isNotBlank()) append("\n\n").append(task.description)
+                    append("\n\nRespond with the implementation or concrete code changes. Be concise.")
+                }
+                val reply = agentClient.sendChat(agent.baseUrl,
+                    settings.agentKey(agentId).ifBlank { agent.apiKey }, agent.model,
+                    listOf("system" to sysPrompt, "user" to task.title))
+                db.tasks().updateTask(taskId, "completed", agentId, 100, reply.take(4000),
+                    task.startedAt, System.currentTimeMillis())
+                db.agents().insertMessage(AgentMessage(agentId = agentId, role = "assistant",
+                    content = "[task #$taskId] ${task.title}\n\n$reply"))
+                db.agents().setStatus(agentId, "done")
+            } catch (e: Exception) {
+                db.tasks().updateTask(taskId, "failed", agentId, 0,
+                    "Error: ${e.message ?: e.javaClass.simpleName}", task.startedAt, System.currentTimeMillis())
+                db.agents().setStatus(agentId, "failed")
+            } finally {
+                agentJobs.remove(agentId)
+                runReadyTasks()
+            }
+        }
+        agentJobs[agentId] = job
+    }
+
+    /** Ask the architect-role agent to break a request into tasks (best-effort JSON parse). */
+    fun autoPlan(agentId: Long, request: String) = viewModelScope.launch {
+        val agent = db.agents().agents().first().firstOrNull { it.id == agentId } ?: return@launch
+        _busy.value = "autoplan"
+        try {
+            val prompt = """Break this Android project request into 2-5 independent coding tasks.
+Return ONLY a JSON array: [{"title":"...","description":"...","role":"architect|ui|backend","priority":1|2|3,"dependsOn":[]}]
+Request: $request"""
+            val reply = agentClient.sendChat(agent.baseUrl,
+                settings.agentKey(agentId).ifBlank { agent.apiKey }, agent.model,
+                listOf("system" to (agent.systemPrompt.ifBlank { "You are a project architect." }),
+                       "user" to prompt))
+            val json = reply.substringAfter("[", "[").substringBeforeLast("]", "]")
+            val arr = try { com.google.gson.JsonParser.parseString("[$json]").asJsonArray } catch (_: Exception) { null }
+            if (arr == null || arr.size() == 0) { say("Auto-plan: agent tidak mengembalikan JSON valid"); return@launch }
+            val all = db.agents().agents().first()
+            val newIds = mutableListOf<Long>()
+            for (i in 0 until arr.size()) {
+                val o = arr.get(i).asJsonObject
+                val role = o.s("role") ?: "backend"
+                val assignee = all.firstOrNull { it.role == role && it.enabled }
+                    ?: all.firstOrNull { it.enabled }
+                val prio = try { o.get("priority")?.asInt?.coerceIn(1, 3) } catch (_: Exception) { null } ?: 2
+                val id = db.tasks().insertTask(AgentTask(
+                    title = o.s("title") ?: "Task ${i+1}",
+                    description = o.s("description") ?: "",
+                    agentId = assignee?.id ?: 0,
+                    priority = prio,
+                ))
+                newIds += id
+            }
+            // second pass: wire dependsOn indices -> task ids
+            for (i in 0 until arr.size()) {
+                val deps = arr.get(i).asJsonObject.getAsJsonArray("dependsOn") ?: continue
+                val depIds = deps.mapNotNull { el ->
+                    el.takeIf { it.isJsonPrimitive }?.asInt?.takeIf { it in newIds.indices }
+                        ?.let { newIds[it] }
+                }.joinToString(",")
+                if (depIds.isNotBlank()) db.tasks().setDependsOn(newIds[i], depIds)
+            }
+            say("Auto-plan: ${arr.size()} task dibuat — tap 'Run ready' untuk eksekusi")
+        } catch (e: Exception) {
+            say("Auto-plan gagal: ${e.message}")
+        } finally { _busy.value = "" }
     }
 }
 

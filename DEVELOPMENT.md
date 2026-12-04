@@ -49,3 +49,14 @@
 
 GitHub Actions `build` workflow compiles `assembleDebug` on ubuntu-latest and uploads
 `nexus-apk` artifact. Download: repo → Actions → latest run → Artifacts.
+
+## V2 — Dashboard + Multi-Agent Orchestration (v1.2)
+
+- **Dashboard rewrite**: greeting + GitHub status indicator, stat cards (projects/agents/running tasks/OK builds), quick actions, sections for active agents, open tasks, recent projects, recent builds. All data from Room Flows — reactive, no hardcoded stats. Empty states with CTAs.
+- **Agent roles**: `AgentProfile.role` (architect|ui|backend|custom) + `enabled` flag. Role presets auto-fill system prompts in the agent form.
+- **Task board**: new `agent_tasks` table + `TasksScreen` (route `tasks`). Statuses: pending/assigned/running/waiting/reviewing/completed/failed/cancelled; priority 1-3; `dependsOn` comma-separated task ids; branch name metadata; progress 0-100; result stored on completion.
+- **Orchestration engine** (NexusViewModel): `addTask`/`deleteTask`, `runReadyTasks(maxParallel=3)` — dispatches tasks whose deps are completed, up to concurrency cap, assigns enabled non-working agents; `autoPlan(agentId, request)` — asks architect-role agent for a JSON task array, parses it, creates tasks, wires `dependsOn` by index.
+- **Honest limitation**: execution is chat-based via OpenAI-compatible endpoints — agents return text, there is no file/git isolation or merge. Branch/worktree isolation requires a real agent runtime (e.g. Devin API or a local executor) which does not exist yet.
+- **APK download fix**: artifact resolution retried 3× with backoff; zip streaming retried 3×; partial files deleted on failure; APK verified (>100KB + PK magic); error message includes retry hint + GitHub fallback; OkHttp readTimeout raised to 120s for artifact zips.
+- **Build concurrency**: generated factory workflow now includes a `concurrency` group per ref (no duplicate builds); app itself tracks builds independently per project.
+- DB version 2 via `AutoMigration(1,2)` adding `role`/`enabled` columns and `agent_tasks` table.

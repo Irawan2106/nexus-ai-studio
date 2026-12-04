@@ -80,11 +80,15 @@ fun AgentsScreen(vm: NexusViewModel, nav: NavHostController) {
                     ) {
                         Column(Modifier.weight(1f)) {
                             Text(a.name, fontWeight = FontWeight.Bold)
-                            Text("${a.baseUrl} · ${a.model.ifBlank { "default model" }}",
+                            Text("${a.role.ifBlank { "agent" }} · ${a.baseUrl} · ${a.model.ifBlank { "default model" }}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                         StatusChip(a.status)
+                        androidx.compose.material3.Switch(
+                            checked = a.enabled,
+                            onCheckedChange = { vm.setAgentEnabled(a.id, it) }
+                        )
                         TextButton(onClick = { editing = a }) { Text("Edit") }
                         TextButton(onClick = { nav.navigate("agent/${a.id}") }) { Text("Chat") }
                     }
@@ -199,6 +203,8 @@ fun AgentFormDialog(vm: NexusViewModel, existing: AgentProfile?, onDismiss: () -
     var apiKey by remember { mutableStateOf(existing?.apiKey ?: "") }
     var model by remember { mutableStateOf(existing?.model ?: "") }
     var system by remember { mutableStateOf(existing?.systemPrompt ?: "") }
+    var role by remember { mutableStateOf(existing?.role ?: "") }
+    var enabled by remember { mutableStateOf(existing?.enabled ?: true) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -215,6 +221,21 @@ fun AgentFormDialog(vm: NexusViewModel, existing: AgentProfile?, onDismiss: () -
                 )
                 OutlinedTextField(model, { model = it }, label = { Text("Model") }, singleLine = true,
                     placeholder = { Text("cth: gpt-4o-mini") })
+                Text("Role", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf("" to "Custom", "architect" to "Architect", "ui" to "UI Dev", "backend" to "Backend")
+                        .forEach { (r, l) ->
+                            androidx.compose.material3.FilterChip(
+                                role == r, {
+                                    role = r
+                                    ROLE_PRESETS[r]?.let { if (system.isBlank()) system = it }
+                                }, label = { Text(l) })
+                        }
+                }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Enabled", Modifier.weight(1f))
+                    androidx.compose.material3.Switch(enabled, { enabled = it })
+                }
                 OutlinedTextField(system, { system = it }, label = { Text("System prompt (opsional)") },
                     modifier = Modifier.heightIn(max = 120.dp))
             }
@@ -225,6 +246,7 @@ fun AgentFormDialog(vm: NexusViewModel, existing: AgentProfile?, onDismiss: () -
                     id = existing?.id ?: 0, name = name.ifBlank { "Agent" },
                     baseUrl = baseUrl.trim(), apiKey = apiKey.trim(),
                     model = model.trim(), systemPrompt = system.trim(),
+                    role = role, enabled = enabled,
                 ))
             }, enabled = baseUrl.isNotBlank()) { Text("Simpan") }
         },

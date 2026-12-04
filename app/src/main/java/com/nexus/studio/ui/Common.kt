@@ -52,7 +52,11 @@ fun StatusChip(status: String) {
         "done", "success", "completed" -> "OK" to Color(0xFF34D399)
         "failed", "failure" -> "FAIL" to Color(0xFFF87171)
         "cancelled" -> "CANCEL" to Color(0xFF9AA7BD)
+        "connected" -> "ONLINE" to Color(0xFF34D399)
         "idle" -> "IDLE" to Color(0xFF22D3EE)
+        "pending", "assigned" -> status.uppercase() to Color(0xFF9AA7BD)
+        "waiting" -> "WAIT" to Color(0xFFFBBF24)
+        "reviewing" -> "REVIEW" to Color(0xFFA78BFA)
         else -> status.uppercase() to MaterialTheme.colorScheme.onSurfaceVariant
     }
     Text(

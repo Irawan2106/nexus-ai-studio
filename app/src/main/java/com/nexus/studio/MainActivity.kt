@@ -36,6 +36,7 @@ import com.nexus.studio.ui.NexusTheme
 import com.nexus.studio.ui.ProjectDetailScreen
 import com.nexus.studio.ui.ProjectsScreen
 import com.nexus.studio.ui.SettingsScreen
+import com.nexus.studio.ui.TasksScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -94,6 +95,7 @@ fun NexusRoot() {
                 ProjectDetailScreen(vm, entry.arguments?.getString("id")?.toLongOrNull() ?: 0, nav)
             }
             composable("console") { ConsoleScreen(vm) }
+            composable("tasks") { TasksScreen(vm) }
             composable("settings") { SettingsScreen(vm) }
         }
     }

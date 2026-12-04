@@ -100,7 +100,7 @@ interface GitHubApi {
 class GitHubClient(private val tokenProvider: () -> String) {
     private val client = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(60, TimeUnit.SECONDS)
+        .readTimeout(120, TimeUnit.SECONDS)
         .addInterceptor(Interceptor { chain ->
             val token = tokenProvider()
             val req = if (token.isNotBlank())

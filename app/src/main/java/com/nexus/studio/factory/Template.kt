@@ -250,6 +250,10 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: build-${'$'}{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   apk:
     runs-on: ubuntu-latest

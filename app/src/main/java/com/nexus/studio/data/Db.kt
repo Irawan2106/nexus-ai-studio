@@ -1,5 +1,6 @@
 package com.nexus.studio.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -17,6 +18,8 @@ data class AgentProfile(
     val apiKey: String = "",
     val model: String = "",
     val systemPrompt: String = "",
+    @ColumnInfo(defaultValue = "") val role: String = "",      // architect | ui | backend | custom
+    @ColumnInfo(defaultValue = "1") val enabled: Boolean = true,
     val status: String = "idle", // idle | working | done | failed | cancelled
     val createdAt: Long = System.currentTimeMillis(),
 )
@@ -47,6 +50,24 @@ data class NexusProject(
         get() = if (repoOwner.isBlank() || repoName.isBlank()) "" else "$repoOwner/$repoName"
 }
 
+@Entity(tableName = "agent_tasks")
+data class AgentTask(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long = 0,
+    val agentId: Long = 0,
+    val title: String,
+    val description: String = "",
+    val status: String = "pending", // pending|assigned|running|waiting|reviewing|completed|failed|cancelled
+    val priority: Int = 2,          // 1 high, 2 normal, 3 low
+    val dependsOn: String = "",     // comma-separated task ids that must complete first
+    val branch: String = "",        // planned isolation branch name (metadata)
+    val progress: Int = 0,          // 0-100
+    val result: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val startedAt: Long = 0,
+    val completedAt: Long = 0,
+)
+
 @Entity(tableName = "builds")
 data class BuildRecord(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -65,8 +86,9 @@ data class BuildRecord(
 @Dao
 interface AgentDao {
     @Insert suspend fun insertAgent(a: AgentProfile): Long
-    @Query("UPDATE agents SET name=:name, baseUrl=:baseUrl, apiKey=:apiKey, model=:model, systemPrompt=:systemPrompt WHERE id=:id")
-    suspend fun updateAgent(id: Long, name: String, baseUrl: String, apiKey: String, model: String, systemPrompt: String)
+    @Query("UPDATE agents SET name=:name, baseUrl=:baseUrl, apiKey=:apiKey, model=:model, systemPrompt=:systemPrompt, role=:role, enabled=:enabled WHERE id=:id")
+    suspend fun updateAgent(id: Long, name: String, baseUrl: String, apiKey: String, model: String, systemPrompt: String, role: String, enabled: Boolean)
+    @Query("UPDATE agents SET enabled=:enabled WHERE id=:id") suspend fun setEnabled(id: Long, enabled: Boolean)
     @Query("DELETE FROM agents WHERE id=:id") suspend fun deleteAgent(id: Long)
     @Query("UPDATE agents SET status=:status WHERE id=:id") suspend fun setStatus(id: Long, status: String)
     @Query("SELECT * FROM agents ORDER BY createdAt DESC") fun agents(): Flow<List<AgentProfile>>
@@ -74,6 +96,23 @@ interface AgentDao {
     @Insert suspend fun insertMessage(m: AgentMessage): Long
     @Query("SELECT * FROM agent_messages WHERE agentId=:agentId ORDER BY timestamp ASC") fun messages(agentId: Long): Flow<List<AgentMessage>>
     @Query("DELETE FROM agent_messages WHERE agentId=:agentId") suspend fun clearMessages(agentId: Long)
+}
+
+@Dao
+interface TaskDao {
+    @Insert suspend fun insertTask(t: AgentTask): Long
+    @Query("UPDATE agent_tasks SET status=:status, agentId=:agentId, progress=:progress, result=:result, startedAt=:startedAt, completedAt=:completedAt WHERE id=:id")
+    suspend fun updateTask(id: Long, status: String, agentId: Long, progress: Int, result: String, startedAt: Long, completedAt: Long)
+    @Query("UPDATE agent_tasks SET status=:status, progress=:progress WHERE id=:id")
+    suspend fun updateProgress(id: Long, status: String, progress: Int)
+    @Query("UPDATE agent_tasks SET dependsOn=:deps WHERE id=:id")
+    suspend fun setDependsOn(id: Long, deps: String)
+    @Query("DELETE FROM agent_tasks WHERE id=:id") suspend fun deleteTask(id: Long)
+    @Query("DELETE FROM agent_tasks WHERE projectId=:projectId") suspend fun deleteForProject(projectId: Long)
+    @Query("SELECT * FROM agent_tasks ORDER BY createdAt DESC") fun tasks(): Flow<List<AgentTask>>
+    @Query("SELECT * FROM agent_tasks WHERE projectId=:projectId ORDER BY createdAt DESC") fun tasksFor(projectId: Long): Flow<List<AgentTask>>
+    @Query("SELECT * FROM agent_tasks WHERE status IN ('pending','assigned','waiting')") suspend fun openTasks(): List<AgentTask>
+    @Query("SELECT * FROM agent_tasks WHERE id=:id") suspend fun byId(id: Long): AgentTask?
 }
 
 @Dao
@@ -99,11 +138,14 @@ interface BuildDao {
 }
 
 @Database(
-    entities = [AgentProfile::class, AgentMessage::class, NexusProject::class, BuildRecord::class],
-    version = 1, exportSchema = false
+    entities = [AgentProfile::class, AgentMessage::class, AgentTask::class, NexusProject::class, BuildRecord::class],
+    version = 2,
+    autoMigrations = [androidx.room.AutoMigration(from = 1, to = 2)],
+    exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {
     abstract fun agents(): AgentDao
+    abstract fun tasks(): TaskDao
     abstract fun projects(): ProjectDao
     abstract fun builds(): BuildDao
 }
