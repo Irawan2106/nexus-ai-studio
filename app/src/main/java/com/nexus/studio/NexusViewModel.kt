@@ -269,33 +269,39 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             } finally { _busy.value = "" }
         }
 
-    /** Poll GitHub for the state of every non-finished build of a project. Capped at ~40 min. */
+    /** Projects with an active pollBuilds loop (prevent duplicate pollers). */
+    private val pollingProjects = mutableSetOf<Long>()
+
+    /** Poll GitHub for the state of every non-finished build of a project. Capped at ~40 min.
+     *  Keeps polling even when idle so builds triggered later are still picked up. */
     fun pollBuilds(project: NexusProject) = viewModelScope.launch {
         if (project.repoFullName.isBlank()) return@launch
-        val parts = project.repoFullName.split("/")
-        repeat(240) {
-            var active = false
-            db.builds().builds(project.id).first().forEach { b ->
-                if (b.status != "completed") {
-                    active = true
-                    try {
-                        val run = gh.api.run(parts[0], parts[1], b.runId)
-                        val status = run.s("status") ?: "queued"
-                        val conclusion = run.s("conclusion") ?: ""
-                        if (status == "completed" || b.status != status || b.conclusion != conclusion) {
-                            db.builds().updateBuild(b.id, b.runId, b.runNumber, status, conclusion, b.htmlUrl,
-                                System.currentTimeMillis())
-                            if (status == "completed" && conclusion == "failure" && b.conclusion != "failure") {
-                                autoFixBuild(project, b.copy(status = status, conclusion = conclusion))
-                            } else if (status == "completed" && conclusion == "success") {
-                                autoFixCount.remove(project.id)
+        if (!pollingProjects.add(project.id)) return@launch
+        try {
+            val parts = project.repoFullName.split("/")
+            repeat(240) {
+                db.builds().builds(project.id).first().forEach { b ->
+                    if (b.status != "completed") {
+                        try {
+                            val run = gh.api.run(parts[0], parts[1], b.runId)
+                            val status = run.s("status") ?: "queued"
+                            val conclusion = run.s("conclusion") ?: ""
+                            if (status == "completed" || b.status != status || b.conclusion != conclusion) {
+                                db.builds().updateBuild(b.id, b.runId, b.runNumber, status, conclusion, b.htmlUrl,
+                                    System.currentTimeMillis())
+                                if (status == "completed" && conclusion == "failure" && b.conclusion != "failure") {
+                                    autoFixBuild(project, b.copy(status = status, conclusion = conclusion))
+                                } else if (status == "completed" && conclusion == "success") {
+                                    autoFixCount.remove(project.id)
+                                }
                             }
-                        }
-                    } catch (_: Exception) { }
+                        } catch (_: Exception) { }
+                    }
                 }
+                delay(10000)
             }
-            if (!active) return@launch
-            delay(10000)
+        } finally {
+            pollingProjects.remove(project.id)
         }
     }
 
