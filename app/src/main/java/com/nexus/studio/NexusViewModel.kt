@@ -724,8 +724,13 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         }
         autoFixCount[project.id] = count + 1
         val agents = db.agents().agents().first().filter { it.enabled }
-        val agent = agents.firstOrNull { it.role == "backend" && it.status != "working" }
-            ?: agents.firstOrNull { it.status != "working" }
+        // Prefer cloud agents for auto-fix: local CLI agents (127.0.0.1 bridge)
+        // are agentic and can take 10+ min per attempt, stalling the loop.
+        fun AgentProfile.isLocal() = baseUrl.contains("127.0.0.1") || baseUrl.contains("localhost")
+        val cloud = agents.filter { !it.isLocal() }
+        val pool = cloud.ifEmpty { agents }
+        val agent = pool.firstOrNull { it.role == "backend" && it.status != "working" }
+            ?: pool.firstOrNull { it.status != "working" }
         if (agent == null) {
             say("Build #${build.runNumber} gagal tapi tidak ada agent tersedia untuk auto-fix")
             return@launch
