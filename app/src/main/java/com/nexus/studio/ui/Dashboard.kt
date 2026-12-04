@@ -256,6 +256,8 @@ private fun QuickAction(label: String, icon: ImageVector, modifier: Modifier, on
 
 @Composable
 private fun AgentOverviewRow(a: AgentProfile, task: AgentTask?, onClick: () -> Unit) {
+    val now = rememberNow()
+    val (statusLabel, statusColor) = nexusStatus(a.status)
     Row(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
@@ -278,7 +280,10 @@ private fun AgentOverviewRow(a: AgentProfile, task: AgentTask?, onClick: () -> U
                     color = NexusColors.TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 Spacer(Modifier.width(6.dp))
                 Box(Modifier.size(6.dp).clip(CircleShape)
-                    .background(nexusStatus(a.status).second))
+                    .background(statusColor))
+                Spacer(Modifier.width(4.dp))
+                Text(statusLabel, style = MaterialTheme.typography.labelSmall,
+                    color = statusColor, fontWeight = FontWeight.Bold)
             }
             Text(
                 task?.let { "⚙ ${it.title.take(40)}" }
@@ -290,6 +295,9 @@ private fun AgentOverviewRow(a: AgentProfile, task: AgentTask?, onClick: () -> U
             if (task != null) {
                 Spacer(Modifier.height(4.dp))
                 NexusProgressBar(task.progress.coerceIn(0, 100), color = NexusColors.Warning)
+                Text("${formatElapsed(now - task.startedAt)} elapsed",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NexusColors.TextSecondary)
             }
         }
     }

@@ -53,6 +53,33 @@ import com.nexus.studio.data.NexusProject
 val NexusShape = RoundedCornerShape(16.dp)
 val NexusShapeSmall = RoundedCornerShape(10.dp)
 
+// ================= LIVE CLOCK =================
+
+/** Ticks every [intervalMs] so elapsed timers recompose in real time. */
+@Composable
+fun rememberNow(intervalMs: Long = 1000L): Long {
+    val now = androidx.compose.runtime.remember {
+        androidx.compose.runtime.mutableLongStateOf(System.currentTimeMillis())
+    }
+    androidx.compose.runtime.LaunchedEffect(intervalMs) {
+        while (true) {
+            kotlinx.coroutines.delay(intervalMs)
+            now.longValue = System.currentTimeMillis()
+        }
+    }
+    return now.longValue
+}
+
+/** "42s" / "3m 12s" / "1j 05m" elapsed formatting. */
+fun formatElapsed(ms: Long): String {
+    val s = (ms / 1000).coerceAtLeast(0)
+    return when {
+        s < 60 -> "${s}s"
+        s < 3600 -> "${s / 60}m ${(s % 60)}s".let { if (s % 60 == 0L) "${s / 60}m" else it }
+        else -> "${s / 3600}j ${String.format("%02d", (s % 3600) / 60)}m"
+    }
+}
+
 // ================= SURFACES =================
 
 @Composable
@@ -269,6 +296,7 @@ fun NexusAgentCard(
     modifier: Modifier = Modifier,
 ) {
     val statusColor = nexusStatus(agent.status).second
+    val now = rememberNow()
     NexusCard(
         modifier = modifier.clickable(onClick = onClick),
         accent = if (agent.status == "working") NexusColors.Warning else statusColor,
@@ -305,6 +333,10 @@ fun NexusAgentCard(
                     Spacer(Modifier.height(4.dp))
                     NexusProgressBar(currentTask.progress.coerceIn(0, 100),
                         color = NexusColors.Warning)
+                    Text("${formatElapsed(now - currentTask.startedAt)} elapsed" +
+                        if (currentTask.progress in 1..99) " · ${currentTask.progress}%" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NexusColors.TextSecondary)
                 }
             }
         }

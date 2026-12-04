@@ -56,6 +56,7 @@ fun TasksScreen(vm: NexusViewModel) {
     var showNew by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("") }
     var detail by remember { mutableStateOf<AgentTask?>(null) }
+    val now = rememberNow()
 
     val filtered = if (filter.isBlank()) tasks else tasks.filter { it.status == filter }
     val agentName = { id: Long -> agents.firstOrNull { it.id == id }?.name ?: "unassigned" }
@@ -116,10 +117,13 @@ fun TasksScreen(vm: NexusViewModel) {
                             if (t.dependsOn.isNotBlank()) " · deps:${t.dependsOn}" else "",
                             style = MaterialTheme.typography.bodySmall,
                             color = NexusColors.TextSecondary)
-                        if (t.progress in 1..99 && t.status == "running") {
+                        if (t.status == "running") {
                             Spacer(Modifier.height(6.dp))
-                            NexusProgressBar(t.progress, color = NexusColors.Warning)
-                            Text("progress ${t.progress}%", style = MaterialTheme.typography.labelSmall,
+                            NexusProgressBar(t.progress.coerceIn(0, 100), color = NexusColors.Warning)
+                            Text(
+                                "agent ${agentName(t.agentId)} · ${formatElapsed(now - t.startedAt)}" +
+                                    if (t.progress in 1..99) " · ${t.progress}%" else "",
+                                style = MaterialTheme.typography.labelSmall,
                                 color = NexusColors.Warning)
                         }
                         Text(taskTime.format(Date(t.createdAt)),
