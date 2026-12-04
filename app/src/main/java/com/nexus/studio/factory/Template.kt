@@ -93,7 +93,7 @@ android.nonTransitiveRClass=true
 plugins {
     id("com.android.application")
     kotlin("android")
-${if (compose) "    kotlin(\"plugin.compose\")\n" else ""}}
+${if (compose) "    kotlin(\"plugin.compose\")\n" else ""}
 }
 
 android {
