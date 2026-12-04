@@ -218,13 +218,21 @@ private fun BuildCard(vm: NexusViewModel, project: NexusProject, b: BuildRecord,
                     vm.apkContentUri(b)?.let { uri ->
                         val i = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
                             setDataAndType(uri, "application/vnd.android.package-archive")
+                            setPackage("com.google.android.packageinstaller")
                             addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
                             addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         }
-                        runCatching { ctx.startActivity(i) }
+                        runCatching { ctx.startActivity(i) }.onFailure {
+                            val j = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "application/vnd.android.package-archive")
+                                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            runCatching { ctx.startActivity(j) }
+                        }
                     }
                 }) { Text("Install") }
-            } else if (b.status == "completed" && b.apkPath.isBlank()) {
+            } else if (b.status == "completed" && b.conclusion == "success" && b.apkPath.isBlank()) {
                 TextButton(onClick = { vm.downloadApk(b, project) {} }) { Text("Download APK") }
             }
             if (b.htmlUrl.isNotBlank()) TextButton(onClick = { uri.openUri(b.htmlUrl) }) {

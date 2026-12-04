@@ -50,6 +50,7 @@ fun SettingsScreen(vm: NexusViewModel) {
                 onValueChange = { tokenInput = it },
                 label = { Text("GitHub PAT") },
                 singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
                 modifier = Modifier.fillMaxWidth()
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
