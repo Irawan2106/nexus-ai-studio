@@ -272,14 +272,15 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
     /** Projects with an active pollBuilds loop (prevent duplicate pollers). */
     private val pollingProjects = mutableSetOf<Long>()
 
-    /** Poll GitHub for the state of every non-finished build of a project. Capped at ~40 min.
-     *  Keeps polling even when idle so builds triggered later are still picked up. */
+    /** Poll GitHub for the state of every non-finished build of a project. Capped at ~2 h
+     *  (auto-fix cycles need build+agent+rebuild ≈ 10 min each). Keeps polling even when
+     *  idle so builds triggered later are still picked up. */
     fun pollBuilds(project: NexusProject) = viewModelScope.launch {
         if (project.repoFullName.isBlank()) return@launch
         if (!pollingProjects.add(project.id)) return@launch
         try {
             val parts = project.repoFullName.split("/")
-            repeat(240) {
+            repeat(720) {
                 db.builds().builds(project.id).first().forEach { b ->
                     if (b.status != "completed") {
                         try {
