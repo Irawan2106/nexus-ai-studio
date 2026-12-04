@@ -28,6 +28,7 @@ object ProjectTemplate {
             GeneratedFile("app/src/main/AndroidManifest.xml", manifest(packageName, appName, useCompose)),
             GeneratedFile(".github/workflows/build.yml", workflow()),
             GeneratedFile(".gitignore", ".gradle/\nbuild/\napp/build/\nlocal.properties\n*.iml\n.idea/\n"),
+            GeneratedFile("README.md", readme(appName, packageName)),
         )
         if (useCompose) {
             out += GeneratedFile(
@@ -58,6 +59,23 @@ object ProjectTemplate {
         Base64.getEncoder().encodeToString(content.toByteArray(Charsets.UTF_8))
 
     // ---------- templates ----------
+
+    private fun readme(appName: String, pkg: String) = """# $appName
+
+Android app — package `$pkg`.
+
+## Developer
+
+Developed by **Irawan** — [github.com/Irawan2106](https://github.com/Irawan2106)
+
+## Build
+
+Debug APK builds run automatically via GitHub Actions on every push to `main`
+(artifact: `app-apk`). Or locally: `gradle assembleDebug`.
+
+---
+*Scaffolded by NEXUS AI Studio.*
+"""
 
     private fun settingsGradle() = """
 pluginManagement {
@@ -178,12 +196,17 @@ ${if (compose) """
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -191,11 +214,23 @@ class MainActivity : ComponentActivity() {
         setContent {
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
-                    Text(
-                        text = "${ktEsc(appName)}",
-                        style = MaterialTheme.typography.headlineMedium,
-                        fontWeight = FontWeight.Bold,
-                    )
+                    Column(
+                        modifier = Modifier.fillMaxSize().padding(24.dp),
+                        verticalArrangement = Arrangement.Center,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text(
+                            text = "${ktEsc(appName)}",
+                            style = MaterialTheme.typography.headlineMedium,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = "Developed by Irawan",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = 16.dp),
+                        )
+                    }
                 }
             }
         }
@@ -217,6 +252,13 @@ class MainActivity : ComponentActivity() {
         android:text="${xmlEsc(appName)}"
         android:textSize="28sp"
         android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="16dp"
+        android:text="Developed by Irawan"
+        android:textSize="12sp" />
 </LinearLayout>
 """
 
