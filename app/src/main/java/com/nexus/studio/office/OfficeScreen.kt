@@ -738,13 +738,13 @@ private fun OfficeSettingsDialog(ovm: OfficeViewModel, onDismiss: () -> Unit) {
         title = { Text("AI Office Settings") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                OfficeSwitch("Animasi", "Frame idle/walk/work", ovm.animations) { ovm.setAnimations(it) }
-                OfficeSwitch("Reduced motion", "Hanya pose statis", ovm.reducedMotion) { ovm.setReducedMotion(it) }
-                OfficeSwitch("Label agent", "Nama + status di atas karakter", ovm.showLabels) { ovm.setShowLabels(it) }
-                OfficeSwitch("Panel aktivitas", "Feed + komunikasi", ovm.showFeed) { ovm.setShowFeed(it) }
-                OfficeSwitch("Task strip", "Bar task aktif di bawah", ovm.showTasks) { ovm.setShowTasks(it) }
-                OfficeSwitch("Sound FX", "Bunyi saat ada event", ovm.sfx) { ovm.setSfx(it) }
-                OfficeSwitch("Performance mode", "Tick lebih lambat, animasi minimal", ovm.perfMode) { ovm.setPerfMode(it) }
+                OfficeSwitch("Animasi", "Frame idle/walk/work", ovm.animations) { ovm.updateAnimations(it) }
+                OfficeSwitch("Reduced motion", "Hanya pose statis", ovm.reducedMotion) { ovm.updateReducedMotion(it) }
+                OfficeSwitch("Label agent", "Nama + status di atas karakter", ovm.showLabels) { ovm.updateShowLabels(it) }
+                OfficeSwitch("Panel aktivitas", "Feed + komunikasi", ovm.showFeed) { ovm.updateShowFeed(it) }
+                OfficeSwitch("Task strip", "Bar task aktif di bawah", ovm.showTasks) { ovm.updateShowTasks(it) }
+                OfficeSwitch("Sound FX", "Bunyi saat ada event", ovm.sfx) { ovm.updateSfx(it) }
+                OfficeSwitch("Performance mode", "Tick lebih lambat, animasi minimal", ovm.perfMode) { ovm.updatePerfMode(it) }
                 Spacer(Modifier.height(8.dp))
                 Text("Zoom peta diatur lewat tombol +/− di kanvas.",
                     style = MaterialTheme.typography.bodySmall,

@@ -55,14 +55,14 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     var zoom by mutableStateOf(prefs.getFloat("zoom", 1.0f))
         private set
 
-    fun setAnimations(v: Boolean) = persist("anim", v) { animations = v }
-    fun setReducedMotion(v: Boolean) = persist("rm", v) { reducedMotion = v }
-    fun setShowLabels(v: Boolean) = persist("labels", v) { showLabels = v }
-    fun setShowFeed(v: Boolean) = persist("feed", v) { showFeed = v }
-    fun setShowTasks(v: Boolean) = persist("tasks", v) { showTasks = v }
-    fun setSfx(v: Boolean) = persist("sfx", v) { sfx = v }
-    fun setPerfMode(v: Boolean) = persist("perf", v) { perfMode = v }
-    fun setZoom(v: Float) = persistF("zoom", v.coerceIn(0.6f, 4f)) { zoom = v.coerceIn(0.6f, 4f) }
+    fun updateAnimations(v: Boolean) = persist("anim", v) { animations = v }
+    fun updateReducedMotion(v: Boolean) = persist("rm", v) { reducedMotion = v }
+    fun updateShowLabels(v: Boolean) = persist("labels", v) { showLabels = v }
+    fun updateShowFeed(v: Boolean) = persist("feed", v) { showFeed = v }
+    fun updateShowTasks(v: Boolean) = persist("tasks", v) { showTasks = v }
+    fun updateSfx(v: Boolean) = persist("sfx", v) { sfx = v }
+    fun updatePerfMode(v: Boolean) = persist("perf", v) { perfMode = v }
+    fun updateZoom(v: Float) = persistF("zoom", v.coerceIn(0.6f, 4f)) { zoom = v.coerceIn(0.6f, 4f) }
 
     private fun persist(key: String, v: Boolean, apply: () -> Unit) {
         prefs.edit().putBoolean(key, v).apply(); apply()
