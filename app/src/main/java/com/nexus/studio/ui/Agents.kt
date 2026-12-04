@@ -2,6 +2,7 @@ package com.nexus.studio.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -290,6 +292,15 @@ private fun ChatBubble(m: AgentMessage) {
     }
 }
 
+/** (label, baseUrl, suggested model) — all OpenAI-compatible chat endpoints. */
+private val PROVIDER_PRESETS = listOf(
+    Triple("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
+    Triple("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-3.1-flash-lite"),
+    Triple("xAI Grok", "https://api.x.ai/v1", "grok-3-mini"),
+    Triple("Groq", "https://api.groq.com/openai/v1", "openai/gpt-oss-120b"),
+    Triple("OpenRouter", "https://openrouter.ai/api/v1", "meta-llama/llama-3.3-70b-instruct:free"),
+)
+
 @Composable
 fun AgentFormDialog(vm: NexusViewModel, existing: AgentProfile?, onDismiss: () -> Unit, onSave: (AgentProfile) -> Unit) {
     var name by remember { mutableStateOf(existing?.name ?: "") }
@@ -308,6 +319,20 @@ fun AgentFormDialog(vm: NexusViewModel, existing: AgentProfile?, onDismiss: () -
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedTextField(name, { name = it }, label = { Text("Nama") }, singleLine = true)
+                val activePreset = PROVIDER_PRESETS.firstOrNull { it.second == baseUrl.trim() }?.first
+                Text("Provider", style = MaterialTheme.typography.labelLarge,
+                    color = NexusColors.TextSecondary)
+                Row(Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PROVIDER_PRESETS.forEach { (label, url, mdl) ->
+                        androidx.compose.material3.FilterChip(
+                            activePreset == label, {
+                                baseUrl = url
+                                if (model.isBlank()) model = mdl
+                                if (name.isBlank()) name = label
+                            }, label = { Text(label) })
+                    }
+                }
                 OutlinedTextField(baseUrl, { baseUrl = it }, label = { Text("Base URL (OpenAI-compatible)") }, singleLine = true)
                 OutlinedTextField(
                     apiKey, { apiKey = it },
