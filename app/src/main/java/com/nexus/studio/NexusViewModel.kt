@@ -712,7 +712,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         if (!autoFixLaunched.add(build.runId)) return@launch
         val count = autoFixCount.getOrDefault(project.id, 0)
         if (count >= MAX_AUTO_FIX) {
-            say("Auto-fix ${project.name}: batas $MAX_AUTO_FIXx tercapai")
+            say("Auto-fix ${project.name}: batas ${MAX_AUTO_FIX}x tercapai")
             return@launch
         }
         autoFixCount[project.id] = count + 1
