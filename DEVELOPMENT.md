@@ -10,8 +10,11 @@
 - [x] Stage 6: GitHub integration — PAT in EncryptedSharedPreferences, REST API for repos/contents/actions
 - [x] Stage 7: APK Factory — project template generator + GitHub repo scaffold + workflow dispatch
 - [x] Stage 8: Build monitoring — run polling, job logs fetch, artifact zip → APK extract to app files dir
-- [ ] Stage 9: E2E test (requires GitHub PAT on device)
-- [ ] Stage 10: APK artifact (GitHub Actions)
+- [x] Stage 9: API contract verified against live GitHub (`gh api`): contents array/object
+  shape, `workflow_run.id` on artifacts, `created_at`/`event` on runs — all match client code.
+  Full on-device E2E still needs a GitHub PAT entered in Settings.
+- [x] Stage 10: APK artifact — GitHub Actions `nexus-apk`, delivered to /sdcard/Download.
+      v1.1 adds adaptive launcher icon + versionCode 2.
 
 ## Audit fixes (v1.1)
 

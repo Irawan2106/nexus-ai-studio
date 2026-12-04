@@ -7,7 +7,7 @@
     <application
         android:name=".NexusApp"
         android:label="NEXUS AI Studio"
-        android:icon="@android:drawable/ic_menu_myplaces"
+        android:icon="@mipmap/ic_launcher"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <activity
             android:name=".MainActivity"
