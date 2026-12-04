@@ -95,6 +95,21 @@ interface GitHubApi {
         @Path("repo") repo: String,
         @Path("path") path: String,
     ): com.google.gson.JsonElement
+
+    @GET("repos/{owner}/{repo}/git/ref/{ref}")
+    suspend fun gitRef(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("ref") ref: String,
+    ): JsonObject
+
+    @GET("repos/{owner}/{repo}/git/trees/{sha}")
+    suspend fun tree(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("sha") sha: String,
+        @Query("recursive") recursive: String = "1",
+    ): JsonObject
 }
 
 class GitHubClient(private val tokenProvider: () -> String) {

@@ -13,8 +13,9 @@ android {
         applicationId = "com.nexus.studio"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2"
+        versionCode = 4
+        // Auto-bump per CI build via GitHub run number; "2.0" for local builds.
+        versionName = System.getenv("GITHUB_RUN_NUMBER")?.let { "2.0.$it" } ?: "2.0"
     }
 
     signingConfigs {

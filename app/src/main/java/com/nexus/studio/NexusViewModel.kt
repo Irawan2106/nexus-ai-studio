@@ -659,6 +659,8 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 append("\n===END===")
                 append("\nWrite real, complete, compilable code — not snippets or explanations.")
                 append(" If the task only needs a small change, still output the FULL updated file.")
+                append(fetchRepoContext(project, task))
+                append(dependencyContext(task))
             } else {
                 append("\n\nRespond with the implementation or concrete code changes. Be concise.")
             }
@@ -710,6 +712,73 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             out += path to m.groupValues[2].trim('\n')
         }
         return out
+    }
+
+    /**
+     * Fetch the repo's current file tree and inject the most relevant file
+     * contents into the agent prompt, so parallel/dependent tasks see the
+     * real APIs instead of guessing. Always includes API_CONTRACT.md/README.
+     */
+    private suspend fun fetchRepoContext(project: NexusProject, task: AgentTask): String {
+        try {
+            val parts = project.repoFullName.split("/")
+            if (parts.size != 2) return ""
+            val ref = gh.api.gitRef(parts[0], parts[1], "heads/main")
+            val sha = ref.getAsJsonObject("object")?.get("sha")?.asString ?: return ""
+            val tree = gh.api.tree(parts[0], parts[1], sha)
+            val paths = tree.getAsJsonArray("tree")?.mapNotNull {
+                it.asJsonObject.takeIf { o -> o.get("type")?.asString == "blob" }
+                    ?.get("path")?.asString
+            } ?: return ""
+            if (paths.isEmpty()) return ""
+
+            val keywords = (task.title + " " + task.description).lowercase()
+                .split(Regex("\\W+")).filter { it.length > 3 }.toSet()
+            fun score(p: String) = keywords.count { p.lowercase().contains(it) }
+            val must = paths.filter {
+                it == "API_CONTRACT.md" || it == "README.md" || it.endsWith("/README.md")
+            }
+            val rest = paths.filter { it !in must }
+                .sortedByDescending { score(it) }.take(5)
+            val chosen = (must + rest).distinct().take(7)
+
+            val sb = StringBuilder(
+                "\n\nREPO CONTEXT — files that already exist in the repo. " +
+                    "Keep your code consistent with their APIs" +
+                    (if ("API_CONTRACT.md" in chosen) "; API_CONTRACT.md is the shared contract — follow it exactly" else "") +
+                    ":\n")
+            var budget = 24000
+            for (p in chosen) {
+                if (budget <= 0) break
+                try {
+                    val el = gh.api.contents(parts[0], parts[1], p)
+                    if (!el.isJsonObject) continue
+                    val b64 = el.asJsonObject.get("content")?.asString ?: continue
+                    val text = String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT))
+                    if (text.isBlank()) continue
+                    val show = text.take(6000)
+                    budget -= show.length
+                    sb.append("\n--- ").append(p).append(" ---\n").append(show).append('\n')
+                } catch (_: Exception) { }
+            }
+            return if (sb.length > 120) sb.toString() else ""
+        } catch (_: Exception) { return "" }
+    }
+
+    /** Summaries of completed dependency tasks so dependents build on them. */
+    private suspend fun dependencyContext(task: AgentTask): String {
+        if (task.dependsOn.isBlank()) return ""
+        val deps = task.dependsOn.split(',').mapNotNull { it.trim().toLongOrNull() }
+            .mapNotNull { db.tasks().byId(it) }
+            .filter { it.status == "completed" && it.result.isNotBlank() }
+        if (deps.isEmpty()) return ""
+        return buildString {
+            append("\n\nCOMPLETED DEPENDENCY TASKS — their outputs are already committed to the repo; build on them and do not contradict their APIs:\n")
+            deps.take(4).forEach { d ->
+                append("• #").append(d.id).append(' ').append(d.title)
+                    .append(": ").append(d.result.take(800)).append('\n')
+            }
+        }
     }
 
     /** Create or update a file in the project repo via GitHub Contents API. */
@@ -836,6 +905,24 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
             if (arr == null || arr.size() == 0) { say("Auto-plan: agent tidak mengembalikan JSON valid"); return@launch }
             val all = db.agents().agents().first()
             val newIds = mutableListOf<Long>()
+            // Contract-first: when bound to a project, an architect task writes
+            // API_CONTRACT.md first; every other task depends on it so all agents
+            // share the same API surface via repo context.
+            var contractId = 0L
+            if (projectId != 0L) {
+                val architect = all.firstOrNull { it.role == "architect" && it.enabled }
+                    ?: all.firstOrNull { it.enabled }
+                contractId = db.tasks().insertTask(AgentTask(
+                    title = "API Contract",
+                    description = "Analyze this request and produce the shared API contract for the whole project. " +
+                        "Output MUST be a single ===FILE: API_CONTRACT.md=== block containing: package name, " +
+                        "module/class list, public function signatures, data model fields, and file ownership per task area. " +
+                        "All other tasks will code against this contract.\n\nRequest: $request",
+                    agentId = architect?.id ?: 0,
+                    projectId = projectId,
+                    priority = 1,
+                ))
+            }
             for (i in 0 until arr.size()) {
                 val o = arr.get(i).asJsonObject
                 val role = o.s("role") ?: "backend"
@@ -860,7 +947,16 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
                 }.joinToString(",")
                 if (depIds.isNotBlank()) db.tasks().setDependsOn(newIds[i], depIds)
             }
-            say("Auto-plan: ${arr.size()} task dibuat — tap 'Run ready' untuk eksekusi")
+            // Every generated task waits for the contract task.
+            if (contractId != 0L) {
+                for (id in newIds) {
+                    val t = db.tasks().byId(id) ?: continue
+                    val deps = (t.dependsOn.split(',').map { it.trim() }
+                        .filter { it.isNotBlank() } + contractId.toString()).distinct().joinToString(",")
+                    db.tasks().setDependsOn(id, deps)
+                }
+            }
+            say("Auto-plan: ${arr.size() + if (contractId != 0L) 1 else 0} task dibuat — tap 'Run ready' untuk eksekusi")
         } catch (e: Exception) {
             say("Auto-plan gagal: ${e.message}")
         } finally { _busy.value = "" }

@@ -127,7 +127,8 @@ android {
         minSdk = $minSdk
         targetSdk = 35
         versionCode = 1
-        versionName = "1.0"
+        // Auto-bump per CI build via GitHub run number; "1.0" for local builds.
+        versionName = System.getenv("GITHUB_RUN_NUMBER")?.let { "1.0.${'$'}it" } ?: "1.0"
     }
     signingConfigs {
         getByName("debug") {
