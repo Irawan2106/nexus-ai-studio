@@ -280,7 +280,40 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         if (!pollingProjects.add(project.id)) return@launch
         try {
             val parts = project.repoFullName.split("/")
+            val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+                timeZone = TimeZone.getTimeZone("UTC")
+            }
             repeat(720) {
+                // Discover runs not yet in the DB (e.g. triggered by git push).
+                try {
+                    val arr = gh.api.runs(parts[0], parts[1], 10)
+                        .get("workflow_runs")?.takeIf { it.isJsonArray }?.asJsonArray
+                    if (arr != null) {
+                        val known = db.builds().builds(project.id).first().map { it.runId }.toSet()
+                        for (i in 0 until arr.size()) {
+                            val r = arr.get(i).asJsonObject
+                            val id = r.get("id")?.asLong ?: continue
+                            if (id in known) continue
+                            val rec = BuildRecord(
+                                projectId = project.id,
+                                runId = id,
+                                runNumber = r.get("run_number")?.asInt ?: 0,
+                                status = r.s("status") ?: "queued",
+                                conclusion = r.s("conclusion") ?: "",
+                                htmlUrl = r.get("html_url")?.asString ?: "",
+                            )
+                            db.builds().insertBuild(rec)
+                            // Auto-fix only fresh failures — skip stale runs so an
+                            // old failed build doesn't burn the fix budget on open.
+                            val created = r.get("created_at")?.asString ?: ""
+                            val t = try { iso.parse(created)?.time ?: 0L } catch (_: Exception) { 0L }
+                            val recent = t > 0 && System.currentTimeMillis() - t < 60 * 60_000L
+                            if (recent && rec.status == "completed" && rec.conclusion == "failure") {
+                                autoFixBuild(project, rec)
+                            }
+                        }
+                    }
+                } catch (_: Exception) { }
                 db.builds().builds(project.id).first().forEach { b ->
                     if (b.status != "completed") {
                         try {
