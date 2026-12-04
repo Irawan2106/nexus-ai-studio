@@ -219,7 +219,7 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
                 // busy / failed / unknown → own desk, sitting when working
                 val s = OfficeMap.slotFor(oa.homeRoom, ordinal)
                     ?: OfficeMap.slotFor("bullpen", ordinal)
-                    ?: return OfficeMap.spawnTile(oa.homeRoom, oa.agent.id)
+                    ?: return OfficeMap.spawnTile(oa.homeRoom, oa.agent.id) to false
                 (s.x to s.y) to oa.status.isBusy
             }
         }
