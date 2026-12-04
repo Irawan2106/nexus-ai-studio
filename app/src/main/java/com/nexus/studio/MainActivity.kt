@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Apartment
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Code
 import androidx.compose.material.icons.filled.Dashboard
@@ -49,6 +50,8 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.nexus.studio.office.OfficeScreen
+import com.nexus.studio.office.OfficeViewModel
 import com.nexus.studio.ui.AgentsScreen
 import com.nexus.studio.ui.AgentChatScreen
 import com.nexus.studio.ui.ConsoleScreen
@@ -72,6 +75,7 @@ private data class Dest(val route: String, val label: String, val icon: ImageVec
 
 private val DESTS = listOf(
     Dest("dashboard", "Home", Icons.Default.Dashboard),
+    Dest("office", "Office", Icons.Default.Apartment),
     Dest("agents", "Agents", Icons.Default.Code),
     Dest("factory", "Factory", Icons.Default.Build),
     Dest("projects", "Projects", Icons.Default.Folder),
@@ -81,6 +85,7 @@ private val DESTS = listOf(
 
 private val ROUTE_TITLES = mapOf(
     "dashboard" to "Home",
+    "office" to "AI Office",
     "agents" to "AI Agents",
     "factory" to "APK Factory",
     "projects" to "Projects",
@@ -95,6 +100,7 @@ private val ROUTE_TITLES = mapOf(
 fun NexusRoot() {
     val nav = rememberNavController()
     val vm: NexusViewModel = viewModel()
+    val officeVm: OfficeViewModel = viewModel()
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
     val sectionTitle = ROUTE_TITLES[current] ?: "NEXUS"
@@ -125,6 +131,7 @@ fun NexusRoot() {
     ) { pad ->
         NavHost(nav, startDestination = "dashboard", modifier = Modifier.padding(pad)) {
             composable("dashboard") { DashboardScreen(vm, nav) }
+            composable("office") { OfficeScreen(vm, officeVm, nav) }
             composable("agents") { AgentsScreen(vm, nav) }
             composable("agent/{id}") { entry ->
                 AgentChatScreen(vm, entry.arguments?.getString("id")?.toLongOrNull() ?: 0, nav)

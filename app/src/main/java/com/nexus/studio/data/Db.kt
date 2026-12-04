@@ -95,6 +95,7 @@ interface AgentDao {
 
     @Insert suspend fun insertMessage(m: AgentMessage): Long
     @Query("SELECT * FROM agent_messages WHERE agentId=:agentId ORDER BY timestamp ASC") fun messages(agentId: Long): Flow<List<AgentMessage>>
+    @Query("SELECT * FROM agent_messages ORDER BY timestamp DESC LIMIT 80") fun recentMessages(): Flow<List<AgentMessage>>
     @Query("DELETE FROM agent_messages WHERE agentId=:agentId") suspend fun clearMessages(agentId: Long)
 }
 

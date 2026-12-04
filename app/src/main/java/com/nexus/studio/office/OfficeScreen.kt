@@ -1,0 +1,813 @@
+package com.nexus.studio.office
+
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Send
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.navigation.NavHostController
+import com.nexus.studio.NexusViewModel
+import com.nexus.studio.data.AgentMessage
+import com.nexus.studio.data.AgentTask
+import com.nexus.studio.ui.NexusCard
+import com.nexus.studio.ui.NexusColors
+import com.nexus.studio.ui.NexusStatusIndicator
+import com.nexus.studio.ui.NexusSectionHeader
+import com.nexus.studio.ui.NexusProgressBar
+import com.nexus.studio.ui.nexusStatus
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.min
+
+private val clockFmt = SimpleDateFormat("HH:mm", Locale("id", "ID"))
+private val dayFmt = SimpleDateFormat("d MMM HH:mm", Locale("id", "ID"))
+
+// ================= ROOT =================
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostController) {
+    val office by ovm.office.collectAsState()
+    val actors by ovm.actors.collectAsState()
+    val messages by ovm.db.agents().recentMessages().collectAsState(initial = emptyList())
+    val busy by vm.busy.collectAsState()
+
+    DisposableEffect(Unit) {
+        ovm.officeVisible = true
+        onDispose { ovm.officeVisible = false }
+    }
+
+    var showFeed by remember { mutableStateOf(true) }
+    var showTasks by remember { mutableStateOf(true) }
+    var showSettings by remember { mutableStateOf(false) }
+    var showCommand by remember { mutableStateOf(false) }
+    var selected by remember { mutableStateOf<OfficeAgent?>(null) }
+    var detailTask by remember { mutableStateOf<AgentTask?>(null) }
+
+    Column(Modifier.fillMaxSize().background(NexusColors.Background)) {
+        OfficeTopBar(
+            office = office,
+            showFeed = showFeed, showTasks = showTasks,
+            onToggleFeed = { showFeed = !showFeed },
+            onToggleTasks = { showTasks = !showTasks },
+            onCommand = { showCommand = true },
+            onSettings = { showSettings = true },
+        )
+
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            OfficeMapView(
+                office = office, actors = actors,
+                showLabels = ovm.showLabels, reducedMotion = ovm.reducedMotion || !ovm.animations,
+                perfMode = ovm.perfMode, initialZoom = ovm.zoom,
+                onAgentClick = { oa -> selected = oa },
+                modifier = Modifier.fillMaxSize(),
+            )
+            // right activity panel (overlay, hideable)
+            if (showFeed) {
+                OfficeSidePanel(office, messages,
+                    Modifier.align(Alignment.TopEnd).fillMaxHeight()
+                        .width(250.dp).padding(8.dp))
+            }
+        }
+
+        if (showTasks) {
+            OfficeTaskStrip(office.tasks, office.agents,
+                onTaskClick = { detailTask = it })
+        }
+    }
+
+    // ---- agent detail sheet ----
+    selected?.let { oa ->
+        AgentDetailSheet(
+            oa = oa,
+            lastMessage = messages.firstOrNull { it.agentId == oa.agent.id },
+            onOpenChat = { nav.navigate("agent/${oa.agent.id}"); selected = null },
+            onDismiss = { selected = null },
+        )
+    }
+
+    detailTask?.let { t ->
+        val agentName = office.agents.firstOrNull { it.agent.id == t.agentId }?.agent?.name ?: "unassigned"
+        AlertDialog(
+            onDismissRequest = { detailTask = null },
+            title = { Text(t.title) },
+            text = {
+                Column(Modifier.height(360.dp).verticalScroll(rememberScrollState())) {
+                    Text("Status: ${t.status} · Agent: $agentName · Prio: ${t.priority}")
+                    if (t.dependsOn.isNotBlank()) Text("Depends on: ${t.dependsOn}")
+                    if (t.description.isNotBlank()) Text("\n${t.description}")
+                    if (t.progress in 1..99) Text("Progress: ${t.progress}%")
+                    if (t.result.isNotBlank())
+                        Text("\n--- RESULT ---\n${t.result.take(3000)}",
+                            color = NexusColors.Success,
+                            style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(onClick = { detailTask = null }) { Text("Tutup") } },
+        )
+    }
+
+    if (showSettings) {
+        OfficeSettingsDialog(ovm) { showSettings = false }
+    }
+    if (showCommand) {
+        OfficeCommandDialog(vm, office, busy) { showCommand = false }
+    }
+}
+
+// ================= TOP BAR =================
+
+@Composable
+private fun OfficeTopBar(
+    office: OfficeState,
+    showFeed: Boolean, showTasks: Boolean,
+    onToggleFeed: () -> Unit, onToggleTasks: () -> Unit,
+    onCommand: () -> Unit, onSettings: () -> Unit,
+) {
+    Column {
+        Row(
+            Modifier.fillMaxWidth()
+                .background(NexusColors.Surface)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("AI OFFICE", color = NexusColors.Primary,
+                fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.5.sp)
+            Spacer(Modifier.width(10.dp))
+            val online = office.agents.count { it.status != OfficeStatus.OFFLINE }
+            Text("$online online · ${office.runningCount} aktif · ${office.doneCount} done · ${office.failCount} fail",
+                style = MaterialTheme.typography.labelSmall,
+                color = NexusColors.TextSecondary, maxLines = 1,
+                modifier = Modifier.weight(1f))
+            OfficeBarButton("Perintah", Icons.Default.Send, onCommand)
+            OfficeBarButton(if (showFeed) "Feed ✓" else "Feed", Icons.Default.Forum, onToggleFeed)
+            OfficeBarButton(if (showTasks) "Task ✓" else "Task", Icons.Default.Build, onToggleTasks)
+            OfficeBarButton("Set", Icons.Default.Settings, onSettings)
+        }
+        HorizontalDivider(color = NexusColors.Border, thickness = 1.dp)
+    }
+}
+
+@Composable
+private fun OfficeBarButton(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector,
+                            onClick: () -> Unit) {
+    TextButton(onClick = onClick) {
+        Icon(icon, null, tint = NexusColors.Primary, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(4.dp))
+        Text(label, color = NexusColors.TextSecondary,
+            style = MaterialTheme.typography.labelSmall)
+    }
+}
+
+// ================= MAP =================
+
+private val MAP_W = OfficeMap.W * OfficeMap.TILE   // 768
+private val MAP_H = OfficeMap.H * OfficeMap.TILE   // 512
+
+@Composable
+private fun OfficeMapView(
+    office: OfficeState, actors: Map<Long, ActorState>,
+    showLabels: Boolean, reducedMotion: Boolean, perfMode: Boolean,
+    initialZoom: Float = 1f,
+    onAgentClick: (OfficeAgent) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val mapImg = remember { OfficeArt.renderMap() }
+    val tm = rememberTextMeasurer()
+    var viewSize by remember { mutableStateOf(IntSize.Zero) }
+    var camScale by remember { mutableFloatStateOf(initialZoom) }
+    var camOffset by remember { mutableStateOf(Offset.Zero) }
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    // tick for animation frames (~8fps is enough for chibi loops)
+    LaunchedEffectTicker(perfMode) { nowMs = System.currentTimeMillis() }
+
+    val latestAgents by rememberUpdatedState(office.agents)
+    val latestActors by rememberUpdatedState(actors)
+    val latestView by rememberUpdatedState(viewSize)
+    val latestScale by rememberUpdatedState(camScale)
+    val latestOffset by rememberUpdatedState(camOffset)
+
+    BoxWithConstraints(modifier.onSizeChanged { viewSize = it }) {
+        Canvas(
+            Modifier.fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        camScale = (camScale * zoom).coerceIn(0.5f, 5f)
+                        camOffset += pan
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectTapGestures { tap ->
+                        hitAgent(tap, latestView, latestScale, latestOffset,
+                            latestAgents, latestActors)?.let { onAgentClick(it) }
+                    }
+                }
+        ) {
+            if (viewSize.width == 0) return@Canvas
+            val fit = min(size.width / MAP_W.toFloat(), size.height / MAP_H.toFloat())
+            val s = fit * camScale
+            val baseX = (size.width - MAP_W * s) / 2f + camOffset.x
+            val baseY = (size.height - MAP_H * s) / 2f + camOffset.y
+
+            withTransform({
+                translate(baseX, baseY)
+                scale(s, s, pivot = Offset.Zero)
+            }) {
+                drawImage(mapImg, dstSize = IntSize(MAP_W, MAP_H),
+                    filterQuality = FilterQuality.None)
+                drawRoomLabels(tm, s)
+                drawConnectors(office.events, actors, nowMs, s)
+                drawAgents(office.agents, actors, office.events, nowMs, reducedMotion, showLabels, tm, s)
+            }
+        }
+
+        // zoom controls
+        Column(
+            Modifier.align(Alignment.BottomEnd).padding(10.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            OfficeZoomButton(Icons.Default.Add, "Zoom in") {
+                camScale = (camScale * 1.3f).coerceIn(0.5f, 5f)
+            }
+            OfficeZoomButton(Icons.Default.Remove, "Zoom out") {
+                camScale = (camScale / 1.3f).coerceIn(0.5f, 5f)
+            }
+            OfficeZoomButton(Icons.Default.Refresh, "Reset view") {
+                camScale = initialZoom; camOffset = Offset.Zero
+            }
+        }
+    }
+}
+
+@Composable
+private fun OfficeZoomButton(icon: androidx.compose.ui.graphics.vector.ImageVector,
+                             desc: String, onClick: () -> Unit) {
+    Box(
+        Modifier.size(34.dp).clip(RoundedCornerShape(8.dp))
+            .background(NexusColors.Surface.copy(alpha = 0.9f))
+            .border(1.dp, NexusColors.Border, RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { Icon(icon, desc, tint = NexusColors.Primary, modifier = Modifier.size(16.dp)) }
+}
+
+@Composable
+private fun LaunchedEffectTicker(perfMode: Boolean, onTick: () -> Unit) {
+    androidx.compose.runtime.LaunchedEffect(perfMode) {
+        while (true) {
+            kotlinx.coroutines.delay(if (perfMode) 300 else 140)
+            onTick()
+        }
+    }
+}
+
+private fun DrawScope.drawRoomLabels(tm: androidx.compose.ui.text.TextMeasurer,
+                                      s: Float) {
+    val style = TextStyle(color = NexusColors.TextSecondary.copy(alpha = 0.35f),
+        fontSize = (8f / s).sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+    for (r in OfficeMap.rooms) {
+        val label = r.name
+        val wpx = tm.measure(label, style).size.width
+        drawText(tm, label,
+            topLeft = Offset(r.cx * OfficeMap.TILE - wpx / 2f, r.innerY * OfficeMap.TILE + 2f),
+            style = style)
+    }
+}
+
+private fun DrawScope.drawConnectors(
+    events: List<OfficeEvent>, actors: Map<Long, ActorState>, now: Long, s: Float,
+) {
+    val nowSec = now
+    for (e in events.take(12)) {
+        val age = nowSec - e.time
+        if (age > 2600 || e.agentId == 0L) continue
+        if (e.kind != EventKind.ASSIGN && e.kind != EventKind.START &&
+            e.kind != EventKind.DONE && e.kind != EventKind.FAIL) continue
+        val a = actors[e.agentId] ?: continue
+        val x1 = OfficeMap.boardPos.first * OfficeMap.TILE
+        val y1 = OfficeMap.boardPos.second * OfficeMap.TILE
+        val x2 = a.x * OfficeMap.TILE
+        val y2 = a.y * OfficeMap.TILE + 8f
+        val t = (age / 2600f).coerceIn(0f, 1f)
+        val alpha = (1f - t) * 0.8f
+        val color = when (e.kind) {
+            EventKind.FAIL -> NexusColors.Error
+            EventKind.DONE -> NexusColors.Success
+            else -> NexusColors.Primary
+        }.copy(alpha = alpha)
+        drawLine(color, Offset(x1, y1), Offset(x2, y2),
+            strokeWidth = 1.5f, pathEffect = null)
+        // travelling dot
+        val dx = x2 - x1; val dy = y2 - y1
+        drawCircle(color, radius = 3f, center = Offset(x1 + dx * t, y1 + dy * t))
+    }
+}
+
+private fun DrawScope.drawAgents(
+    agents: List<OfficeAgent>, actors: Map<Long, ActorState>,
+    events: List<OfficeEvent>, now: Long, reducedMotion: Boolean, showLabels: Boolean,
+    tm: androidx.compose.ui.text.TextMeasurer, s: Float,
+) {
+    val sorted = agents.sortedBy { actors[it.agent.id]?.y ?: 0f }
+    for (oa in sorted) {
+        val a = actors[oa.agent.id] ?: continue
+        val pose = pickPose(oa, a, now, reducedMotion)
+        val sprite = OfficeArt.agentSprite(oa.archetype, pose)
+        val left = (a.x * OfficeMap.TILE - 8).toInt()
+        val top = (a.y * OfficeMap.TILE + 8 - 22).toInt()
+        val alpha = if (oa.status == OfficeStatus.OFFLINE) 0.4f else 1f
+        drawImage(sprite, dstOffset = IntOffset(left, top),
+            dstSize = IntSize(16, 22), alpha = alpha,
+            filterQuality = FilterQuality.None)
+
+        // status pip above head
+        val pipColor = officeStatusColor(oa.status)
+        drawRoundRect(pipColor, Offset(left + 4f, top - 4f), Size(8f, 3f),
+            cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.5f))
+
+        // name + status label (counter-scaled font)
+        if (showLabels) {
+            val label = "${oa.agent.name} · ${oa.status.label}"
+            val style = TextStyle(
+                color = if (oa.status == OfficeStatus.OFFLINE) NexusColors.TextSecondary
+                        else NexusColors.TextPrimary,
+                fontSize = (8f / s).sp, fontWeight = FontWeight.Medium)
+            val tw = tm.measure(label, style).size.width
+            val lx = a.x * OfficeMap.TILE - tw / 2f
+            val ly = top - 13f
+            drawRoundRect(NexusColors.Surface.copy(alpha = 0.85f),
+                Offset(lx - 3f, ly - 1f), Size(tw + 6f, 11f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f))
+            drawText(tm, label, topLeft = Offset(lx, ly - 0.5f), style = style)
+        }
+
+        // speech bubble for fresh events
+        bubbleFor(oa, events, now)?.let { (text, color) ->
+            val style = TextStyle(color = NexusColors.TextPrimary,
+                fontSize = (7.5f / s).sp)
+            val tw = tm.measure(text, style).size.width
+            val bw = tw + 10f; val bh = 12f
+            val bx = (a.x * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
+            val by = top - 30f
+            drawRoundRect(color.copy(alpha = 0.95f), Offset(bx, by), Size(bw, bh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f))
+            drawRoundRect(NexusColors.Border, Offset(bx, by), Size(bw, bh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
+                style = Stroke(width = 1f))
+            drawText(tm, text, topLeft = Offset(bx + 5f, by + 2.5f), style = style)
+        }
+    }
+}
+
+/** Fresh (<3.5s) event text for this agent, if any. */
+private fun bubbleFor(
+    oa: OfficeAgent, events: List<OfficeEvent>, now: Long,
+): Pair<String, Color>? {
+    val e = events.firstOrNull {
+        it.agentId == oa.agent.id && now - it.time < 3500 &&
+            it.kind in setOf(EventKind.ASSIGN, EventKind.START, EventKind.DONE,
+                EventKind.FAIL, EventKind.MSG)
+    } ?: return null
+    val color = when (e.kind) {
+        EventKind.DONE -> NexusColors.Success
+        EventKind.FAIL -> NexusColors.Error
+        else -> NexusColors.Primary
+    }
+    return e.text.take(30) to color
+}
+
+private fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
+                     reducedMotion: Boolean): OfficeArt.Pose {
+    if (reducedMotion) {
+        return when {
+            a.moving -> OfficeArt.Pose.STAND
+            oa.status.isBusy -> if (a.sit) OfficeArt.Pose.SIT_A else OfficeArt.Pose.STAND
+            oa.status == OfficeStatus.COMPLETED -> OfficeArt.Pose.CELEBRATE
+            oa.status == OfficeStatus.FAILED -> OfficeArt.Pose.FAIL
+            else -> OfficeArt.Pose.STAND
+        }
+    }
+    val frame = (now / 140L) % 2 == 0L
+    return when {
+        a.moving -> if (frame) OfficeArt.Pose.WALK_A else OfficeArt.Pose.WALK_B
+        oa.status == OfficeStatus.COMPLETED -> OfficeArt.Pose.CELEBRATE
+        oa.status == OfficeStatus.FAILED -> OfficeArt.Pose.FAIL
+        oa.status == OfficeStatus.IDLE || oa.status == OfficeStatus.OFFLINE ->
+            if ((now / 600L) % 2 == 0L) OfficeArt.Pose.IDLE_A else OfficeArt.Pose.IDLE_B
+        oa.status == OfficeStatus.PLANNING || oa.status == OfficeStatus.THINKING ||
+            oa.status == OfficeStatus.REVIEWING || oa.status == OfficeStatus.WAITING_FOR_APPROVAL ->
+            OfficeArt.Pose.THINK
+        oa.status == OfficeStatus.COMMUNICATING || oa.status == OfficeStatus.RECEIVING_TASK ->
+            OfficeArt.Pose.TALK
+        else -> { // CODING / WORKING / RESEARCHING / UNKNOWN
+            if (a.sit) {
+                if (frame) OfficeArt.Pose.TYPE_A else OfficeArt.Pose.TYPE_B
+            } else if (frame) OfficeArt.Pose.IDLE_A else OfficeArt.Pose.IDLE_B
+        }
+    }
+}
+
+private fun officeStatusColor(s: OfficeStatus): Color = when (s) {
+    OfficeStatus.OFFLINE -> NexusColors.TextSecondary
+    OfficeStatus.IDLE -> NexusColors.Primary
+    OfficeStatus.COMPLETED -> NexusColors.Success
+    OfficeStatus.FAILED -> NexusColors.Error
+    OfficeStatus.WAITING_FOR_APPROVAL -> NexusColors.Warning
+    else -> NexusColors.Warning
+}
+
+/** Convert a screen tap to world coords and return the agent under it. */
+private fun hitAgent(
+    tap: Offset, view: IntSize, camScale: Float, camOffset: Offset,
+    agents: List<OfficeAgent>, actors: Map<Long, ActorState>,
+): OfficeAgent? {
+    if (view.width == 0) return null
+    val fit = min(view.width / MAP_W.toFloat(), view.height / MAP_H.toFloat())
+    val s = fit * camScale
+    val baseX = (view.width - MAP_W * s) / 2f + camOffset.x
+    val baseY = (view.height - MAP_H * s) / 2f + camOffset.y
+    val wx = (tap.x - baseX) / s
+    val wy = (tap.y - baseY) / s
+    var best: OfficeAgent? = null; var bestD = Float.MAX_VALUE
+    for (oa in agents) {
+        val a = actors[oa.agent.id] ?: continue
+        val left = a.x * OfficeMap.TILE - 8
+        val top = a.y * OfficeMap.TILE + 8 - 22
+        if (wx in left..left + 16 && wy in top..top + 22) {
+            val d = (wx - (left + 8)) * (wx - (left + 8)) + (wy - (top + 11)) * (wy - (top + 11))
+            if (d < bestD) { bestD = d; best = oa }
+        }
+    }
+    return best
+}
+
+// ================= SIDE PANEL (feed + comms) =================
+
+@Composable
+private fun OfficeSidePanel(
+    office: OfficeState,
+    messages: List<AgentMessage>,
+    modifier: Modifier = Modifier,
+) {
+    val agentNames = office.agents.associate { it.agent.id to it.agent.name }
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(NexusColors.Surface.copy(alpha = 0.94f))
+            .border(1.dp, NexusColors.Border, RoundedCornerShape(14.dp))
+            .padding(10.dp),
+    ) {
+        NexusSectionHeader("Live Activity")
+        Spacer(Modifier.height(6.dp))
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(office.events.take(30)) { e ->
+                val color = when (e.kind) {
+                    EventKind.DONE -> NexusColors.Success
+                    EventKind.FAIL -> NexusColors.Error
+                    EventKind.ASSIGN -> NexusColors.Primary
+                    EventKind.BUILD -> NexusColors.Secondary
+                    else -> NexusColors.TextSecondary
+                }
+                Row {
+                    Box(Modifier.size(6.dp).clip(CircleShape).background(color)
+                        .padding(top = 5.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Column {
+                        Text(clockFmt.format(Date(e.time)),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = NexusColors.TextSecondary)
+                        Text(if (e.agentName.isNotBlank()) "${e.agentName}: ${e.text}" else e.text,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NexusColors.TextPrimary, maxLines = 2)
+                    }
+                }
+            }
+            if (office.events.isEmpty()) item {
+                Text("Belum ada aktivitas.", color = NexusColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        HorizontalDivider(color = NexusColors.Border, modifier = Modifier.padding(vertical = 8.dp))
+        Text("COMMS", style = MaterialTheme.typography.labelSmall,
+            color = NexusColors.TextSecondary)
+        Spacer(Modifier.height(6.dp))
+        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            items(messages.take(20)) { m ->
+                Column {
+                    Text("${agentNames[m.agentId] ?: "agent"} · ${m.role} · ${clockFmt.format(Date(m.timestamp))}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NexusColors.Secondary)
+                    Text(m.content.take(160),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NexusColors.TextSecondary, maxLines = 3)
+                }
+            }
+            if (messages.isEmpty()) item {
+                Text("Belum ada pesan agent.", color = NexusColors.TextSecondary,
+                    style = MaterialTheme.typography.bodySmall)
+            }
+        }
+    }
+}
+
+// ================= BOTTOM TASK STRIP =================
+
+@Composable
+private fun OfficeTaskStrip(
+    tasks: List<AgentTask>,
+    agents: List<OfficeAgent>,
+    onTaskClick: (AgentTask) -> Unit,
+) {
+    val agentName = { id: Long -> agents.firstOrNull { it.agent.id == id }?.agent?.name ?: "unassigned" }
+    val active = tasks.filter { it.status != "completed" && it.status != "failed" && it.status != "cancelled" }
+        .sortedBy { it.status != "running" }
+        .take(12)
+    Column(
+        Modifier.fillMaxWidth()
+            .background(NexusColors.Surface)
+            .border(width = 1.dp, color = NexusColors.Border),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Text("TASKS", style = MaterialTheme.typography.labelSmall,
+                color = NexusColors.TextSecondary)
+            Spacer(Modifier.width(8.dp))
+            Text("${active.size} aktif", style = MaterialTheme.typography.labelSmall,
+                color = NexusColors.Warning)
+        }
+        if (active.isEmpty()) {
+            Text("Tidak ada task aktif — kirim Perintah untuk mulai.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NexusColors.TextSecondary,
+                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 8.dp))
+        } else {
+            LazyRow(
+                Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 12.dp),
+            ) {
+                items(active) { t ->
+                    val (_, sc) = nexusStatus(t.status)
+                    Column(
+                        Modifier.width(180.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(NexusColors.Elevated)
+                            .border(1.dp, NexusColors.Border, RoundedCornerShape(10.dp))
+                            .clickable { onTaskClick(t) }
+                            .padding(8.dp),
+                    ) {
+                        Text(t.title, style = MaterialTheme.typography.bodySmall,
+                            color = NexusColors.TextPrimary, maxLines = 1,
+                            fontWeight = FontWeight.SemiBold)
+                        Text("${agentName(t.agentId)} · ${t.status}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = sc, maxLines = 1)
+                        if (t.status == "running") {
+                            Spacer(Modifier.height(4.dp))
+                            NexusProgressBar(t.progress.coerceIn(0, 100),
+                                color = NexusColors.Warning)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// ================= AGENT DETAIL SHEET =================
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun AgentDetailSheet(
+    oa: OfficeAgent, lastMessage: AgentMessage?,
+    onOpenChat: () -> Unit, onDismiss: () -> Unit,
+) {
+    val a = oa.agent
+    ModalBottomSheet(onDismissRequest = onDismiss,
+        containerColor = NexusColors.Surface) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(oa.archetype.label, color = NexusColors.Primary,
+                        fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text(oa.archetype.job, style = MaterialTheme.typography.bodySmall,
+                        color = NexusColors.TextSecondary)
+                }
+                NexusStatusIndicator(officeNexusStatus(oa.status))
+            }
+            Spacer(Modifier.height(12.dp))
+            Text(a.name, style = MaterialTheme.typography.titleMedium,
+                color = NexusColors.TextPrimary)
+            Text("${providerOf(a.baseUrl)} · ${a.model.ifBlank { "default model" }}" +
+                (a.role.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
+                style = MaterialTheme.typography.bodySmall,
+                color = NexusColors.TextSecondary)
+            if (oa.task != null) {
+                Spacer(Modifier.height(10.dp))
+                NexusCard {
+                    Text("TASK AKTIF", style = MaterialTheme.typography.labelSmall,
+                        color = NexusColors.Warning)
+                    Text(oa.task.title, fontWeight = FontWeight.SemiBold,
+                        color = NexusColors.TextPrimary)
+                    Text("status ${oa.task.status} · progress ${oa.task.progress}%",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NexusColors.TextSecondary)
+                }
+            }
+            if (lastMessage != null) {
+                Spacer(Modifier.height(10.dp))
+                Text("LAST MESSAGE · ${clockFmt.format(Date(lastMessage.timestamp))}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NexusColors.TextSecondary)
+                Text(lastMessage.content.take(400),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NexusColors.TextSecondary)
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                com.nexus.studio.ui.NexusPrimaryButton("Open Chat", onOpenChat,
+                    modifier = Modifier.weight(1f))
+                com.nexus.studio.ui.NexusSecondaryButton("Tutup", onDismiss,
+                    modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+private fun officeNexusStatus(s: OfficeStatus): String = when {
+    s == OfficeStatus.COMPLETED -> "completed"
+    s == OfficeStatus.FAILED -> "failed"
+    s == OfficeStatus.OFFLINE -> "cancelled"
+    s.isBusy -> "working"
+    else -> "idle"
+}
+
+private fun providerOf(baseUrl: String): String {
+    val host = runCatching { java.net.URI(baseUrl.trim()).host ?: baseUrl.trim() }
+        .getOrDefault(baseUrl.trim())
+    return when {
+        host.contains("openai", true) -> "OpenAI"
+        host.contains("anthropic", true) -> "Anthropic"
+        host.contains("google", true) || host.contains("gemini", true) -> "Google"
+        host.contains("groq", true) -> "Groq"
+        host.contains("openrouter", true) -> "OpenRouter"
+        host.contains("localhost") || host.contains("127.0.0.1") -> "Local bridge"
+        else -> host
+    }
+}
+
+// ================= SETTINGS DIALOG =================
+
+@Composable
+private fun OfficeSettingsDialog(ovm: OfficeViewModel, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("AI Office Settings") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                OfficeSwitch("Animasi", "Frame idle/walk/work", ovm.animations) { ovm.setAnimations(it) }
+                OfficeSwitch("Reduced motion", "Hanya pose statis", ovm.reducedMotion) { ovm.setReducedMotion(it) }
+                OfficeSwitch("Label agent", "Nama + status di atas karakter", ovm.showLabels) { ovm.setShowLabels(it) }
+                OfficeSwitch("Panel aktivitas", "Feed + komunikasi", ovm.showFeed) { ovm.setShowFeed(it) }
+                OfficeSwitch("Task strip", "Bar task aktif di bawah", ovm.showTasks) { ovm.setShowTasks(it) }
+                OfficeSwitch("Sound FX", "Bunyi saat ada event", ovm.sfx) { ovm.setSfx(it) }
+                OfficeSwitch("Performance mode", "Tick lebih lambat, animasi minimal", ovm.perfMode) { ovm.setPerfMode(it) }
+                Spacer(Modifier.height(8.dp))
+                Text("Zoom peta diatur lewat tombol +/− di kanvas.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NexusColors.TextSecondary)
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup") } },
+    )
+}
+
+@Composable
+private fun OfficeSwitch(label: String, hint: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(label, style = MaterialTheme.typography.bodyMedium,
+                color = NexusColors.TextPrimary)
+            Text(hint, style = MaterialTheme.typography.labelSmall,
+                color = NexusColors.TextSecondary)
+        }
+        Switch(checked = value, onCheckedChange = onChange)
+    }
+}
+
+// ================= COMMAND DIALOG (Gemini supervisor) =================
+
+@Composable
+private fun OfficeCommandDialog(vm: NexusViewModel, office: OfficeState, busy: String,
+                                onDismiss: () -> Unit) {
+    var text by remember { mutableStateOf("") }
+    val agents = office.agents.map { it.agent }
+    val boss = agents.firstOrNull { it.role == "architect" && it.enabled }
+        ?: agents.firstOrNull { it.name.contains("gemini", true) && it.enabled }
+        ?: agents.firstOrNull { it.enabled }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Perintah ke mandor") },
+        text = {
+            Column {
+                Text(
+                    if (boss != null)
+                        "${boss.name} akan memecah instruksi jadi task dan menugaskan agent yang tepat (Auto-plan + Run)."
+                    else "Belum ada agent aktif — tambahkan agent dulu di tab Agents.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NexusColors.TextSecondary)
+                Spacer(Modifier.height(10.dp))
+                OutlinedTextField(text, { text = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("cth: Tambah fitur dark mode dan perbaiki crash di Settings",
+                        color = NexusColors.TextSecondary) },
+                    maxLines = 4)
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (boss != null && text.isNotBlank()) {
+                    vm.autoPlan(boss.id, text.trim())
+                    vm.runReadyTasks()
+                }
+                onDismiss()
+            }, enabled = boss != null && text.isNotBlank() && busy != "autoplan") {
+                Text("Kirim")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+    )
+}
