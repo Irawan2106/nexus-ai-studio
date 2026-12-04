@@ -285,6 +285,11 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                         if (status == "completed" || b.status != status || b.conclusion != conclusion) {
                             db.builds().updateBuild(b.id, b.runId, b.runNumber, status, conclusion, b.htmlUrl,
                                 System.currentTimeMillis())
+                            if (status == "completed" && conclusion == "failure" && b.conclusion != "failure") {
+                                autoFixBuild(project, b.copy(status = status, conclusion = conclusion))
+                            } else if (status == "completed" && conclusion == "success") {
+                                autoFixCount.remove(project.id)
+                            }
                         }
                     } catch (_: Exception) { }
                 }
@@ -487,6 +492,13 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
     private val MAX_FALLBACKS = 4
     /** Projects that already auto-triggered a build this session. */
     private val autoBuiltProjects = mutableSetOf<Long>()
+    /** Auto-fix attempts per project (reset on successful build). */
+    private val autoFixCount = mutableMapOf<Long, Int>()
+    private val MAX_AUTO_FIX = 3
+    /** Task ids that should trigger a rebuild when they complete (auto-fix flow). */
+    private val rebuildAfterTask = mutableSetOf<Long>()
+    /** Build runIds that already spawned an auto-fix (dedupe across pollers). */
+    private val autoFixLaunched = mutableSetOf<Long>()
 
     private fun launchTask(taskId: Long, agentId: Long) {
         val job = viewModelScope.launch {
@@ -523,7 +535,17 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                         db.agents().insertMessage(AgentMessage(agentId = agent.id, role = "assistant",
                             content = "[task #$taskId] ${task.title}\n\n${outcome.agentReply}"))
                         db.agents().setStatus(agent.id, "done")
-                        maybeAutoBuild(task.projectId)
+                        val isRebuild = taskId in rebuildAfterTask
+                        if (!isRebuild) maybeAutoBuild(task.projectId)
+                        if (isRebuild) {
+                            rebuildAfterTask.remove(taskId)
+                            val proj = if (task.projectId != 0L) db.projects().byId(task.projectId) else null
+                            if (proj != null && proj.repoFullName.isNotBlank()) {
+                                say("Auto-fix selesai — rebuild ${proj.name}")
+                                triggerBuild(proj)
+                                pollBuilds(proj)
+                            }
+                        }
                         break
                     } catch (e: CancellationException) {
                         db.tasks().updateTask(taskId, "cancelled", agent.id, 0,
@@ -679,6 +701,52 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         say("Semua task '${project.name}' selesai — auto-trigger build")
         triggerBuild(project)
         pollBuilds(project)
+    }
+
+    /**
+     * Build failed → fetch logs → create a visible "Auto-fix" task for an agent →
+     * agent commits fixes → rebuild automatically. Capped at MAX_AUTO_FIX per project
+     * per session, reset on a successful build.
+     */
+    private fun autoFixBuild(project: NexusProject, build: BuildRecord) = viewModelScope.launch {
+        if (!autoFixLaunched.add(build.runId)) return@launch
+        val count = autoFixCount.getOrDefault(project.id, 0)
+        if (count >= MAX_AUTO_FIX) {
+            say("Auto-fix ${project.name}: batas $MAX_AUTO_FIXx tercapai")
+            return@launch
+        }
+        autoFixCount[project.id] = count + 1
+        val agents = db.agents().agents().first().filter { it.enabled }
+        val agent = agents.firstOrNull { it.role == "backend" && it.status != "working" }
+            ?: agents.firstOrNull { it.status != "working" }
+        if (agent == null) {
+            say("Build #${build.runNumber} gagal tapi tidak ada agent tersedia untuk auto-fix")
+            return@launch
+        }
+        val parts = project.repoFullName.split("/")
+        if (parts.size != 2) return@launch
+        try {
+            val jobs = gh.api.jobs(parts[0], parts[1], build.runId).getAsJsonArray("jobs")
+            if (jobs.size() == 0) return@launch
+            val jobId = jobs.get(0).asJsonObject.get("id").asLong
+            val logText = gh.api.jobLogs(parts[0], parts[1], jobId).string()
+            val tail = if (logText.length > 12000) logText.takeLast(12000) else logText
+            val taskId = db.tasks().insertTask(AgentTask(
+                projectId = project.id,
+                agentId = agent.id,
+                title = "Auto-fix build #${build.runNumber}",
+                description = "Build ${project.repoFullName} #${build.runNumber} gagal. " +
+                    "Perbaiki error compile berikut dengan meng-commit file yang diperbaiki " +
+                    "(format ===FILE: path=== seperti biasa):\n```\n$tail\n```",
+                status = "running",
+                priority = 1,
+            ))
+            rebuildAfterTask += taskId
+            say("Build #${build.runNumber} gagal — auto-fix oleh ${agent.name} (${count + 1}/$MAX_AUTO_FIX)")
+            launchTask(taskId, agent.id)
+        } catch (e: Exception) {
+            say("Auto-fix gagal ambil logs: ${e.message}")
+        }
     }
 
     /** Ask the architect-role agent to break a request into tasks (best-effort JSON parse). */
