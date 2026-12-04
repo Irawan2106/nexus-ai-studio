@@ -141,7 +141,7 @@ interface BuildDao {
     entities = [AgentProfile::class, AgentMessage::class, AgentTask::class, NexusProject::class, BuildRecord::class],
     version = 2,
     autoMigrations = [androidx.room.AutoMigration(from = 1, to = 2)],
-    exportSchema = false
+    exportSchema = true
 )
 abstract class NexusDatabase : RoomDatabase() {
     abstract fun agents(): AgentDao
