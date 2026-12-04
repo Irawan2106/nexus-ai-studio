@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Refresh
@@ -159,6 +160,10 @@ fun DashboardScreen(vm: NexusViewModel, nav: NavHostController) {
                     QuickAction("Add Agent", Icons.Default.Code, Modifier.weight(1f)) { nav.navigate("agents") }
                     QuickAction("Start Build", Icons.Default.PlayArrow, Modifier.weight(1f)) { nav.navigate("factory") }
                     QuickAction("Console", Icons.Default.Terminal, Modifier.weight(1f)) { nav.navigate("console") }
+                }
+                Spacer(Modifier.height(8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    QuickAction("Task Board", Icons.Default.List, Modifier.weight(1f)) { nav.navigate("tasks") }
                 }
             }
         }
