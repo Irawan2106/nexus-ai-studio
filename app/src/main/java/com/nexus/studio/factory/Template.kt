@@ -5,6 +5,10 @@ import java.util.Base64
 /** Generates a real, buildable Android project (Gradle + GitHub Actions) for the APK Factory. */
 object ProjectTemplate {
 
+    // Fixed debug keystore (base64) so generated projects always produce
+    // consistently-signed, install-upgradeable APKs across CI runs.
+    private const val KEYSTORE_B64 = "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"
+
     data class GeneratedFile(val path: String, val content: String)
 
     fun files(
@@ -276,14 +280,10 @@ jobs:
           unzip -q /tmp/gradle.zip -d /opt
           echo "/opt/gradle-8.11.1/bin" >> "${'$'}GITHUB_PATH"
 
-      - name: Ensure stable debug keystore
+      - name: Restore debug keystore
         run: |
           mkdir -p "${'$'}HOME/.android"
-          if [ ! -f "${'$'}HOME/.android/debug.keystore" ]; then
-            keytool -genkeypair -keystore "${'$'}HOME/.android/debug.keystore" \
-              -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10950 \
-              -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          echo '${KEYSTORE_B64}' | base64 -d > "${'$'}HOME/.android/debug.keystore"
 
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
