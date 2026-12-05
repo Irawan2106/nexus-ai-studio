@@ -64,6 +64,8 @@ data class AgentTask(
     val branch: String = "",        // planned isolation branch name (metadata)
     val progress: Int = 0,          // 0-100
     val result: String = "",
+    /** Slice 6: groups tasks spawned by one collaboration session. */
+    @ColumnInfo(defaultValue = "0") val collaborationId: Long = 0,
     val createdAt: Long = System.currentTimeMillis(),
     val startedAt: Long = 0,
     val completedAt: Long = 0,
@@ -148,6 +150,24 @@ data class AgentExecution(
     val approvedAt: Long = 0,
     val startedAt: Long = 0,
     val endedAt: Long = 0,
+)
+
+/**
+ * Slice 6 - a collaboration session: one user request decomposed by the
+ * supervisor into AgentTasks that share this id. Status is derived from
+ * member tasks; the row itself only tracks lifecycle + ownership.
+ */
+@Entity(tableName = "collaborations", indices = [Index("projectId")])
+data class Collaboration(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val projectId: Long = 0,
+    /** Supervisor agent (Gemini when configured) that decomposed the work. */
+    val supervisorId: Long = 0,
+    val request: String,
+    /** planning|running|paused|review|completed|failed|cancelled */
+    val status: String = "planning",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
 )
 
 @Entity(tableName = "builds")
@@ -269,9 +289,21 @@ interface BuildDao {
     @Query("SELECT * FROM builds WHERE id=:id") suspend fun byId(id: Long): BuildRecord?
 }
 
+@Dao
+interface CollaborationDao {
+    @Insert suspend fun insertCollaboration(c: Collaboration): Long
+    @Query("UPDATE collaborations SET status=:status, updatedAt=:updatedAt WHERE id=:id")
+    suspend fun updateStatus(id: Long, status: String, updatedAt: Long)
+    @Query("SELECT * FROM collaborations ORDER BY createdAt DESC")
+    fun collaborations(): Flow<List<Collaboration>>
+    @Query("SELECT * FROM collaborations WHERE id=:id") suspend fun byId(id: Long): Collaboration?
+    @Query("SELECT * FROM collaborations WHERE projectId=:projectId ORDER BY createdAt DESC")
+    fun forProject(projectId: Long): Flow<List<Collaboration>>
+}
+
 @Database(
-    entities = [AgentProfile::class, AgentMessage::class, AgentTask::class, NexusProject::class, OfficeCommand::class, AgentEvent::class, BuildRecord::class, AgentExecution::class],
-    version = 5,
+    entities = [AgentProfile::class, AgentMessage::class, AgentTask::class, NexusProject::class, OfficeCommand::class, AgentEvent::class, BuildRecord::class, AgentExecution::class, Collaboration::class],
+    version = 6,
     exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {
@@ -322,6 +354,17 @@ abstract class NexusDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_events_taskId ON agent_events(taskId)")
             }
         }
+        val MIGRATION_5_6 = object : androidx.room.migration.Migration(5, 6) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS collaborations (" +
+                    "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                    "projectId INTEGER NOT NULL, supervisorId INTEGER NOT NULL, " +
+                    "request TEXT NOT NULL, status TEXT NOT NULL, " +
+                    "createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_collaborations_projectId ON collaborations(projectId)")
+                db.execSQL("ALTER TABLE agent_tasks ADD COLUMN collaborationId INTEGER NOT NULL DEFAULT 0")
+            }
+        }
         val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("""CREATE TABLE IF NOT EXISTS agent_executions (
@@ -354,4 +397,5 @@ abstract class NexusDatabase : RoomDatabase() {
     abstract fun events(): EventDao
     abstract fun executions(): ExecutionDao
     abstract fun builds(): BuildDao
+    abstract fun collaborations(): CollaborationDao
 }

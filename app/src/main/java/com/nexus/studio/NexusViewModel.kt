@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.JsonObject
 import com.nexus.studio.data.AgentEvent
+import com.nexus.studio.data.Collaboration
 import com.nexus.studio.data.AgentMessage
 import com.nexus.studio.data.AgentProfile
 import com.nexus.studio.data.AgentTask
@@ -79,6 +80,17 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
 
     // In-flight agent HTTP jobs so cancel actually aborts the request.
     private val agentJobs = mutableMapOf<Long, Job>()
+
+    // ---- Slice 6: non-secret UI prefs (plain SharedPreferences) ----
+    private val uiPrefs = app.getSharedPreferences("nexus_ui", android.content.Context.MODE_PRIVATE)
+    /** Max agents executing tasks at once — real queue cap, not cosmetic. */
+    private val _maxParallel = MutableStateFlow(uiPrefs.getInt("max_parallel", 3).coerceIn(1, 6))
+    val maxParallel: StateFlow<Int> = _maxParallel
+    fun setMaxParallel(n: Int) {
+        val v = n.coerceIn(1, 6)
+        uiPrefs.edit().putInt("max_parallel", v).apply()
+        _maxParallel.value = v
+    }
 
     init {
         // If the process died mid-task, don't leave agents/tasks stuck.
@@ -943,14 +955,16 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
     fun addTask(t: AgentTask) = viewModelScope.launch { insertTaskEv(t) }
     fun deleteTask(id: Long) = viewModelScope.launch { db.tasks().deleteTask(id) }
 
-    /** Dispatch all tasks whose dependencies are completed — every free agent can work in parallel. */
-    fun runReadyTasks(maxParallel: Int = Int.MAX_VALUE) = viewModelScope.launch {
+    /** Dispatch ready tasks — capped by [maxParallel] so a big plan can't
+     *  fire every agent at once. Overflow stays queued until a slot frees. */
+    fun runReadyTasks(maxParallel: Int = -1) = viewModelScope.launch {
+        val cap = if (maxParallel >= 0) maxParallel else _maxParallel.value
         val agents = db.agents().agents().first().filter { it.enabled }
         if (agents.isEmpty()) { say("Belum ada agent aktif — tambahkan agent dulu"); return@launch }
         var running = db.tasks().openTasks().count { it.status == "running" }
         val busyAgents = mutableSetOf<Long>()
         for (t in db.tasks().openTasks().sortedBy { it.priority }) {
-            if (running >= maxParallel) break
+            if (running >= cap) break
             if (t.status == "running") { running++; continue }
             // unassigned tasks wait for self-assign / manual assignment —
             // never let a dispatcher steal them mid-planning. Stale ones
@@ -993,6 +1007,99 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             db.tasks().byId(d)?.status == "completed"
         }
     }
+
+    // ================= SLICE 6: COLLABORATION =================
+
+    /** All collaboration sessions, newest first (for dashboard). */
+    fun collaborations() = db.collaborations().collaborations()
+    fun collaborationsFor(projectId: Long) = db.collaborations().forProject(projectId)
+
+    /**
+     * Start a supervised collaboration: creates the session row, then runs
+     * the existing autoPlan decomposition with [collaborationId] stamped on
+     * every generated task. The supervisor is the configured manager agent
+     * (or the caller's pick) — never impersonated.
+     */
+    fun startCollaboration(projectId: Long, request: String, supervisorId: Long) =
+        viewModelScope.launch {
+            val sup = db.agents().agents().first()
+                .firstOrNull { it.id == supervisorId && it.enabled }
+                ?: db.agents().agents().first().firstOrNull {
+                    it.role == "architect" && it.enabled } ?: return@launch say(
+                    "Collaboration butuh supervisor agent yang enabled")
+            if (sup.baseUrl.isBlank()) return@launch say(
+                "Supervisor ${sup.name} belum punya baseUrl — tidak bisa dipakai")
+            val cid = db.collaborations().insertCollaboration(Collaboration(
+                projectId = projectId, supervisorId = sup.id,
+                request = request.take(500), status = "planning"))
+            ev("COLLABORATION_CREATED", agentId = sup.id, projectId = projectId,
+                commandId = cid, desc = "Collaboration #$cid: ${request.take(120)}")
+            // autoPlan launches its own coroutine; stamp happens via param
+            autoPlan(sup.id, request, projectId, selfAssign = true,
+                collaborationId = cid)
+        }
+
+    /** Recompute a session's status from its member tasks — single source
+     *  of truth is agent_tasks, the row only mirrors it. */
+    suspend fun refreshCollaborationStatus(cid: Long) {
+        val c = db.collaborations().byId(cid) ?: return
+        if (c.status == "cancelled") return
+        val tasks = db.tasks().tasks().first()
+            .filter { it.collaborationId == cid }
+        val status = when {
+            tasks.isEmpty() -> "planning"
+            tasks.all { it.status == "completed" } -> "completed"
+            tasks.any { it.status == "failed" } &&
+                tasks.none { it.status in listOf("pending","assigned","waiting","running","reviewing") } -> "failed"
+            tasks.any { it.status == "running" || it.status == "waiting" ||
+                it.status == "assigned" || it.status == "pending" } -> "running"
+            else -> "review"
+        }
+        if (status != c.status)
+            db.collaborations().updateStatus(cid, status, System.currentTimeMillis())
+    }
+
+    /** Pause/resume/cancel a whole session by flipping member task states. */
+    fun setCollaborationStatus(cid: Long, status: String) = viewModelScope.launch {
+        when (status) {
+            "cancelled" -> {
+                db.tasks().tasks().first().filter { it.collaborationId == cid }
+                    .filter { it.status in listOf("pending","assigned","waiting") }
+                    .forEach { db.tasks().deleteTask(it.id) }
+                ev("COLLABORATION_FAILED", commandId = cid,
+                    desc = "Collaboration #$cid cancelled oleh user", status = "cancelled")
+            }
+            "paused" -> ev("SYSTEM", commandId = cid,
+                desc = "Collaboration #$cid paused", status = "paused")
+            else -> {}
+        }
+        db.collaborations().updateStatus(cid, status, System.currentTimeMillis())
+    }
+
+    data class AgentReliability(val done: Int, val failed: Int, val cancelled: Int) {
+        val total get() = done + failed + cancelled
+        val rate get() = if (total == 0) -1f else done.toFloat() / total
+    }
+
+    /** Real success history from agent_tasks — never assumed from the name. */
+    suspend fun agentReliability(agentId: Long): AgentReliability {
+        val ts = db.tasks().tasks().first().filter { it.agentId == agentId }
+        return AgentReliability(
+            done = ts.count { it.status == "completed" },
+            failed = ts.count { it.status == "failed" },
+            cancelled = ts.count { it.status == "cancelled" })
+    }
+
+    /** Live connectivity probe: GET /models with a hard timeout. Returns
+     *  null on timeout/failure — callers must show UNKNOWN honestly. */
+    suspend fun testAgentConnection(agent: AgentProfile): Boolean? =
+        kotlinx.coroutines.withTimeoutOrNull(10_000) {
+            runCatching {
+                agentClient.listModels(agent.baseUrl,
+                    settings.agentKey(agent.id).ifBlank { agent.apiKey })
+                true
+            }.getOrNull()
+        }
 
     /** Max agent fallbacks per task launch (prevents infinite retry loops). */
     private val taskFallbackCount = mutableMapOf<Long, Int>()
@@ -1449,7 +1556,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
      * the ones matching its own capability via its chat endpoint.
      */
     fun autoPlan(agentId: Long, request: String, projectId: Long = 0L,
-                 selfAssign: Boolean = false) = viewModelScope.launch {
+                 selfAssign: Boolean = false, collaborationId: Long = 0L) = viewModelScope.launch {
         val agent = db.agents().agents().first().firstOrNull { it.id == agentId } ?: return@launch
         _busy.value = "autoplan"
         Keeper.acquire(getApplication())
@@ -1484,6 +1591,7 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
                     agentId = architect?.id ?: 0,
                     projectId = projectId,
                     priority = 1,
+                    collaborationId = collaborationId,
                 ))
             }
             for (i in 0 until arr.size()) {
@@ -1500,6 +1608,7 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
                     agentId = assignee?.id ?: 0,
                     projectId = projectId,
                     priority = prio,
+                    collaborationId = collaborationId,
                 ))
                 newIds += id
                 plannedRoles += role
@@ -1720,7 +1829,7 @@ object NexusDatabaseHolder {
     fun get(app: Application): NexusDatabase =
         instance ?: synchronized(this) {
             instance ?: androidx.room.Room.databaseBuilder(app, NexusDatabase::class.java, "nexus.db")
-                .addMigrations(NexusDatabase.MIGRATION_1_2, NexusDatabase.MIGRATION_2_3, NexusDatabase.MIGRATION_3_4, NexusDatabase.MIGRATION_4_5)
+                .addMigrations(NexusDatabase.MIGRATION_1_2, NexusDatabase.MIGRATION_2_3, NexusDatabase.MIGRATION_3_4, NexusDatabase.MIGRATION_4_5, NexusDatabase.MIGRATION_5_6)
                 .build().also { instance = it }
         }
 }
