@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,7 +44,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -96,11 +96,34 @@ private val ROUTE_TITLES = mapOf(
     "project/{id}" to "Project",
 )
 
+/**
+ * Application-scoped ViewModels. The default viewModel() scope dies with the
+ * activity — which killed in-flight meetings and agent tasks whenever the
+ * app was backgrounded long enough for the system to destroy the activity.
+ * Singletons keep coroutines (meetings, task execution, office ticker)
+ * alive for the whole process lifetime.
+ */
+object ViewModelHolder {
+    @Volatile private var nexus: NexusViewModel? = null
+    @Volatile private var office: OfficeViewModel? = null
+
+    fun nexus(app: android.app.Application): NexusViewModel =
+        nexus ?: synchronized(this) {
+            nexus ?: NexusViewModel(app).also { nexus = it }
+        }
+
+    fun office(app: android.app.Application): OfficeViewModel =
+        office ?: synchronized(this) {
+            office ?: OfficeViewModel(app).also { office = it }
+        }
+}
+
 @Composable
 fun NexusRoot() {
     val nav = rememberNavController()
-    val vm: NexusViewModel = viewModel()
-    val officeVm: OfficeViewModel = viewModel()
+    val app = LocalContext.current.applicationContext as android.app.Application
+    val vm: NexusViewModel = remember { ViewModelHolder.nexus(app) }
+    val officeVm: OfficeViewModel = remember { ViewModelHolder.office(app) }
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
     val sectionTitle = ROUTE_TITLES[current] ?: "NEXUS"
