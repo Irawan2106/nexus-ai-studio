@@ -423,7 +423,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Recent commits touching [path] in [project]'s repo — powers the
-     *  Observer File Inspector. Returns (shortSha, subject, isoDate). */
+     *  Observer File Inspector. Returns (fullSha, subject, isoDate). */
     fun fileCommits(project: NexusProject, path: String,
                     onResult: (List<Triple<String, String, String>>) -> Unit) =
         viewModelScope.launch {
@@ -433,7 +433,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 val arr = gh.api.commits(parts[0], parts[1], path, 5)
                 val out = (0 until arr.size()).map { i ->
                     val c = arr.get(i).asJsonObject
-                    val sha = c.get("sha")?.takeIf { it.isJsonPrimitive }?.asString?.take(7) ?: "?"
+                    val sha = c.get("sha")?.takeIf { it.isJsonPrimitive }?.asString ?: "?"
                     val commit = c.get("commit")?.takeIf { it.isJsonObject }?.asJsonObject
                     val msg = commit?.get("message")?.takeIf { it.isJsonPrimitive }
                         ?.asString?.lineSequence()?.firstOrNull() ?: ""
@@ -447,6 +447,71 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 onResult(emptyList())
             }
         }
+
+    /**
+     * Unified diff for [path] at commit [sha] — Observer File Inspector.
+     * onResult: null = diff tidak tersedia (binary/too large/no patch/API error),
+     * list = parsed lines. Nothing is fabricated.
+     */
+    fun filePatch(project: NexusProject, path: String, sha: String,
+                  onResult: (List<com.nexus.studio.network.DiffLine>?) -> Unit) =
+        viewModelScope.launch {
+            try {
+                val parts = project.repoFullName.split("/")
+                if (parts.size != 2 || sha.isBlank()) { onResult(null); return@launch }
+                val detail = gh.api.commitDetail(parts[0], parts[1], sha)
+                val files = detail.getAsJsonArray("files") ?: run { onResult(null); return@launch }
+                var patch: String? = null
+                for (i in 0 until files.size()) {
+                    val f = files.get(i).asJsonObject
+                    val name = f.get("filename")?.takeIf { it.isJsonPrimitive }?.asString ?: continue
+                    if (name == path || name.endsWith("/$path") || path.endsWith("/$name")) {
+                        patch = f.get("patch")?.takeIf { it.isJsonPrimitive }?.asString
+                        break
+                    }
+                }
+                if (patch.isNullOrBlank()) { onResult(null); return@launch }
+                onResult(parseUnifiedDiff(patch))
+            } catch (e: Exception) {
+                onResult(null)
+            }
+        }
+
+    /** Parse a unified diff body into numbered lines for the diff viewer. */
+    private fun parseUnifiedDiff(patch: String): List<com.nexus.studio.network.DiffLine> {
+        val out = mutableListOf<com.nexus.studio.network.DiffLine>()
+        var oldNo = 0; var newNo = 0
+        for (raw in patch.lineSequence()) {
+            when {
+                raw.startsWith("@@") -> {
+                    val m = Regex("@@ -(\\d+)(?:,\\d+)? \\+(\\d+)(?:,\\d+)? @@")
+                        .find(raw)
+                    oldNo = m?.groupValues?.get(1)?.toIntOrNull() ?: 0
+                    newNo = m?.groupValues?.get(2)?.toIntOrNull() ?: 0
+                    out += com.nexus.studio.network.DiffLine('@', 0, 0, redactSecrets(raw))
+                }
+                raw.startsWith("+++") || raw.startsWith("---") ->
+                    out += com.nexus.studio.network.DiffLine('@', 0, 0, redactSecrets(raw))
+                raw.startsWith("+") -> {
+                    out += com.nexus.studio.network.DiffLine('+', 0, newNo++, redactSecrets(raw.drop(1)))
+                }
+                raw.startsWith("-") -> {
+                    out += com.nexus.studio.network.DiffLine('-', oldNo++, 0, redactSecrets(raw.drop(1)))
+                }
+                raw.startsWith("\\") -> { /* "\ No newline" marker */ }
+                else -> {
+                    out += com.nexus.studio.network.DiffLine(' ', oldNo++, newNo++, redactSecrets(raw.drop(1)))
+                }
+            }
+        }
+        return out
+    }
+
+    /** Display-side secret redaction — never show tokens/keys in any panel. */
+    fun redactSecrets(s: String): String = s
+        .replace(Regex("(?i)bearer\\s+[A-Za-z0-9._\\-]+"), "Bearer •••")
+        .replace(Regex("(?i)(api[_-]?key|token|secret|password|authorization)([\"']?\\s*[:=]\\s*[\"']?)[^\\s\"',}]+"), "$1$2•••")
+        .replace(Regex("ghp_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9]{10,}"), "•••")
 
     fun fetchLogs(build: BuildRecord, project: NexusProject, onLogs: (String) -> Unit) =
         viewModelScope.launch {

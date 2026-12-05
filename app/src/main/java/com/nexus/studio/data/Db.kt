@@ -200,6 +200,9 @@ interface EventDao {
     fun eventsOfType(type: String, limit: Int = 200): Flow<List<AgentEvent>>
     @Query("SELECT * FROM agent_events WHERE createdAt >= :since ORDER BY createdAt DESC, id DESC LIMIT :limit")
     fun eventsSince(since: Long, limit: Int = 300): Flow<List<AgentEvent>>
+    /** Pagination for the Observer activity feed — rows older than [beforeId]. */
+    @Query("SELECT * FROM agent_events WHERE id < :beforeId ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    suspend fun eventsBeforeId(beforeId: Long, limit: Int = 200): List<AgentEvent>
     @Query("DELETE FROM agent_events WHERE id IN (SELECT id FROM agent_events ORDER BY createdAt DESC, id DESC LIMIT -1 OFFSET :keep)")
     suspend fun prune(keep: Int = 5000)
 }

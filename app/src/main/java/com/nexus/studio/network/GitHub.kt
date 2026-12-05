@@ -116,6 +116,13 @@ interface GitHubApi {
         @Query("per_page") perPage: Int = 5,
     ): JsonArray
 
+    @GET("repos/{owner}/{repo}/commits/{sha}")
+    suspend fun commitDetail(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Path("sha") sha: String,
+    ): JsonObject
+
     @GET("repos/{owner}/{repo}/git/trees/{sha}")
     suspend fun tree(
         @Path("owner") owner: String,
@@ -124,6 +131,14 @@ interface GitHubApi {
         @Query("recursive") recursive: String = "1",
     ): JsonObject
 }
+
+/** One rendered line of a unified diff (Observer File Inspector). */
+data class DiffLine(
+    val kind: Char,      // ' ' context | '+' added | '-' removed | '@' hunk header
+    val oldNo: Int,      // 0 = none
+    val newNo: Int,
+    val text: String,
+)
 
 class GitHubClient(private val tokenProvider: () -> String) {
     private val client = OkHttpClient.Builder()
