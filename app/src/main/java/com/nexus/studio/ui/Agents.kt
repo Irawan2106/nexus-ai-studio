@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import com.nexus.studio.core.designsystem.NexusColors
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -154,7 +155,8 @@ private fun AgentListCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = NexusColors.Warning, maxLines = 1)
                     Spacer(Modifier.height(4.dp))
-                    NexusProgressBar(task.progress.coerceIn(0, 100), color = NexusColors.Warning)
+                    NexusProgressBar(task.progress.coerceIn(0, 100), color = NexusColors.Warning,
+                        indeterminate = task.status == "running")
                 }
             }
         }

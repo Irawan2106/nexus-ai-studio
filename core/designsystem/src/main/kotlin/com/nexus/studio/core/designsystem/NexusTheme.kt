@@ -1,4 +1,4 @@
-package com.nexus.studio.ui
+package com.nexus.studio.core.designsystem
 
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
@@ -11,7 +11,10 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-/** Centralized NEXUS design tokens — single source of truth for the whole app. */
+/**
+ * Centralized NEXUS design tokens — single source of truth for the whole app.
+ * Owned by :core:designsystem; features must not define their own colors/typography.
+ */
 object NexusColors {
     val Background = Color(0xFF080B12)
     val Surface = Color(0xFF101622)

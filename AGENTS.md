@@ -1,5 +1,11 @@
 # NEXUS AI Studio — agent notes
 
+- Architecture (see `docs/architecture.md`): modular Gradle build. Versions live in
+  `gradle/libs.versions.toml`; build config lives in `build-logic/` convention plugins
+  (`nexus.android.application`, `nexus.android.library`) — modules only declare namespace
+  + dependencies. Modules: `:app`, `:core:common` (UiState/BaseViewModel/DataResult/
+  DispatcherProvider), `:core:designsystem` (theme/tokens). New feature = new
+  `:feature:<name>` module; features never depend on each other or on `:app`.
 - Kotlin + Jetpack Compose (BOM 2024.12.01), minSdk 26, targetSdk 35.
 - Build ONLY via GitHub Actions (`.github/workflows/build.yml`); local builds impractical on device.
 - Package: `com.nexus.studio`. Room DB `nexus.db`, secrets in EncryptedSharedPreferences (`nexus_secrets`).

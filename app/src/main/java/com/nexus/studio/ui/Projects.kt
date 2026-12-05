@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import com.nexus.studio.NexusViewModel
+import com.nexus.studio.core.designsystem.NexusColors
 import com.nexus.studio.data.BuildRecord
 import com.nexus.studio.data.NexusProject
 import java.text.SimpleDateFormat

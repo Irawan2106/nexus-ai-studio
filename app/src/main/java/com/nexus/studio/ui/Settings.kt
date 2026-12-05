@@ -45,6 +45,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
+import com.nexus.studio.core.designsystem.NexusColors
 import com.nexus.studio.BuildConfig
 import com.nexus.studio.NexusViewModel
 

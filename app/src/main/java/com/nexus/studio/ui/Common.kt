@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nexus.studio.core.designsystem.NexusColors
 import com.nexus.studio.data.AgentProfile
 import com.nexus.studio.data.AgentTask
 import com.nexus.studio.data.BuildRecord
@@ -175,16 +176,29 @@ fun NexusProgressBar(
     progress: Int,
     modifier: Modifier = Modifier,
     color: Color = NexusColors.Primary,
+    indeterminate: Boolean = false,
 ) {
-    LinearProgressIndicator(
-        progress = { (progress.coerceIn(0, 100)) / 100f },
-        modifier = modifier
-            .fillMaxWidth()
-            .height(4.dp)
-            .clip(RoundedCornerShape(2.dp)),
-        color = color,
-        trackColor = NexusColors.Border.copy(alpha = 0.5f),
-    )
+    val shape = RoundedCornerShape(2.dp)
+    if (indeterminate) {
+        LinearProgressIndicator(
+            modifier = modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(shape),
+            color = color,
+            trackColor = NexusColors.Border.copy(alpha = 0.5f),
+        )
+    } else {
+        LinearProgressIndicator(
+            progress = { (progress.coerceIn(0, 100)) / 100f },
+            modifier = modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(shape),
+            color = color,
+            trackColor = NexusColors.Border.copy(alpha = 0.5f),
+        )
+    }
 }
 
 // ================= TEXT / HEADERS =================
@@ -332,9 +346,11 @@ fun NexusAgentCard(
                         color = NexusColors.Warning, maxLines = 1)
                     Spacer(Modifier.height(4.dp))
                     NexusProgressBar(currentTask.progress.coerceIn(0, 100),
-                        color = NexusColors.Warning)
+                        color = NexusColors.Warning,
+                        indeterminate = currentTask.status == "running")
                     Text("${formatElapsed(now - currentTask.startedAt)} elapsed" +
-                        if (currentTask.progress in 1..99) " · ${currentTask.progress}%" else "",
+                        if (currentTask.status != "running" && currentTask.progress in 1..99)
+                            " · ${currentTask.progress}%" else "",
                         style = MaterialTheme.typography.labelSmall,
                         color = NexusColors.TextSecondary)
                 }

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import com.nexus.studio.BuildConfig
 import com.nexus.studio.NexusViewModel
+import com.nexus.studio.core.designsystem.NexusColors
 import com.nexus.studio.data.AgentProfile
 import com.nexus.studio.data.AgentTask
 import com.nexus.studio.data.BuildRecord
@@ -294,7 +295,8 @@ private fun AgentOverviewRow(a: AgentProfile, task: AgentTask?, onClick: () -> U
             )
             if (task != null) {
                 Spacer(Modifier.height(4.dp))
-                NexusProgressBar(task.progress.coerceIn(0, 100), color = NexusColors.Warning)
+                NexusProgressBar(task.progress.coerceIn(0, 100), color = NexusColors.Warning,
+                    indeterminate = task.status == "running")
                 Text("${formatElapsed(now - task.startedAt)} elapsed",
                     style = MaterialTheme.typography.labelSmall,
                     color = NexusColors.TextSecondary)

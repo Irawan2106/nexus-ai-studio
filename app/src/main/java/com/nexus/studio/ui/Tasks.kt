@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.nexus.studio.NexusViewModel
+import com.nexus.studio.core.designsystem.NexusColors
 import com.nexus.studio.data.AgentProfile
 import com.nexus.studio.data.AgentTask
 import java.text.SimpleDateFormat
@@ -119,10 +120,11 @@ fun TasksScreen(vm: NexusViewModel) {
                             color = NexusColors.TextSecondary)
                         if (t.status == "running") {
                             Spacer(Modifier.height(6.dp))
-                            NexusProgressBar(t.progress.coerceIn(0, 100), color = NexusColors.Warning)
+                            NexusProgressBar(t.progress.coerceIn(0, 100), color = NexusColors.Warning,
+                                indeterminate = true)
                             Text(
                                 "agent ${agentName(t.agentId)} · ${formatElapsed(now - t.startedAt)}" +
-                                    if (t.progress in 1..99) " · ${t.progress}%" else "",
+                                    if (t.status != "running" && t.progress in 1..99) " · ${t.progress}%" else "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = NexusColors.Warning)
                         }

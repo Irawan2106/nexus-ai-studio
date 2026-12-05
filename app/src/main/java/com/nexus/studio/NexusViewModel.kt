@@ -512,8 +512,8 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
     fun addTask(t: AgentTask) = viewModelScope.launch { db.tasks().insertTask(t) }
     fun deleteTask(id: Long) = viewModelScope.launch { db.tasks().deleteTask(id) }
 
-    /** Dispatch all tasks whose dependencies are completed, up to `maxParallel` at once. */
-    fun runReadyTasks(maxParallel: Int = 3) = viewModelScope.launch {
+    /** Dispatch all tasks whose dependencies are completed — every free agent can work in parallel. */
+    fun runReadyTasks(maxParallel: Int = Int.MAX_VALUE) = viewModelScope.launch {
         val agents = db.agents().agents().first().filter { it.enabled }
         if (agents.isEmpty()) { say("Belum ada agent aktif — tambahkan agent dulu"); return@launch }
         var running = db.tasks().openTasks().count { it.status == "running" }
@@ -538,9 +538,14 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 continue
             }
             if (!depsDone(t)) { db.tasks().updateProgress(t.id, "waiting", t.progress); continue }
+            // assignee first; if it's busy, any free agent may substitute
+            // (same role preferred) so work never waits on one busy agent
+            val assignee = agents.firstOrNull { it.id == t.agentId }
             val agent = agents.firstOrNull {
                 it.id == t.agentId && it.id !in busyAgents && it.status != "working"
-            } ?: continue
+            } ?: agents.filter { it.id !in busyAgents && it.status != "working" }
+                .sortedByDescending { it.role.isNotBlank() && it.role == assignee?.role }
+                .firstOrNull() ?: continue
             launchTask(t.id, agent.id)
             busyAgents += agent.id
             running++
@@ -1036,6 +1041,17 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
         val listTxt = tasks.mapIndexed { i, t ->
             "${i}. ${t.title} — ${t.description.take(90)}"
         }.joinToString("\n")
+        // leftovers → spread across the least-loaded agents so work
+        // doesn't pile onto whoever matches the role first
+        suspend fun leastLoaded(role: String): AgentProfile? {
+            val load = db.tasks().openTasks().first()
+                .groupingBy { it.agentId }.eachCount()
+            val enabled = all.filter { it.enabled }
+            val roleMatch = enabled.filter {
+                it.role.isNotBlank() && it.role == role }
+            return (roleMatch.ifEmpty { enabled })
+                .minByOrNull { load[it.id] ?: 0 }
+        }
         try {
         val claims = kotlinx.coroutines.coroutineScope {
             all.filter { it.enabled }.map { a ->
@@ -1085,14 +1101,13 @@ You are ${a.name} (role: ${a.role.ifBlank { "agent" }}). Pick 1-2 task numbers t
                     content = "[self-assign] ${agent.name} mengambil: ${t.title}"))
             }
         }
-        // leftovers → role-based fallback so nothing stays orphaned
+        // leftovers → least-loaded agents (helper declared above try)
         for ((i, t) in tasks.withIndex()) {
             if (i in taken) continue
             val cur = db.tasks().byId(t.id) ?: continue
             if (cur.agentId != 0L) continue
             val role = plannedRoles.getOrElse(i) { "backend" }
-            val assignee = all.firstOrNull { it.role == role && it.enabled }
-                ?: all.firstOrNull { it.enabled } ?: continue
+            val assignee = leastLoaded(role) ?: continue
             db.tasks().updateTask(t.id, cur.status, assignee.id, cur.progress,
                 cur.result, cur.startedAt, cur.completedAt)
         }
@@ -1104,8 +1119,7 @@ You are ${a.name} (role: ${a.role.ifBlank { "agent" }}). Pick 1-2 task numbers t
                 val cur = db.tasks().byId(t.id) ?: continue
                 if (cur.agentId != 0L) continue
                 val role = plannedRoles.getOrElse(i) { "backend" }
-                val assignee = all.firstOrNull { it.role == role && it.enabled }
-                    ?: all.firstOrNull { it.enabled } ?: continue
+                val assignee = leastLoaded(role) ?: continue
                 db.tasks().updateTask(t.id, cur.status, assignee.id, cur.progress,
                     cur.result, cur.startedAt, cur.completedAt)
             }

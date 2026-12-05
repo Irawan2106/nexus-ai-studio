@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexus.studio.NexusViewModel
+import com.nexus.studio.core.designsystem.NexusColors
 import com.nexus.studio.data.AgentMessage
 import com.nexus.studio.data.AgentProfile
 

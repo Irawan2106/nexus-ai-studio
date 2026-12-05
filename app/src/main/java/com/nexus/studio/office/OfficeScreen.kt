@@ -82,7 +82,7 @@ import com.nexus.studio.NexusViewModel
 import com.nexus.studio.data.AgentMessage
 import com.nexus.studio.data.AgentTask
 import com.nexus.studio.ui.NexusCard
-import com.nexus.studio.ui.NexusColors
+import com.nexus.studio.core.designsystem.NexusColors
 import com.nexus.studio.ui.NexusStatusIndicator
 import com.nexus.studio.ui.NexusSectionHeader
 import com.nexus.studio.ui.NexusProgressBar
@@ -1290,7 +1290,7 @@ private fun OfficeTaskStrip(
                         if (t.status == "running") {
                             Spacer(Modifier.height(4.dp))
                             NexusProgressBar(t.progress.coerceIn(0, 100),
-                                color = NexusColors.Warning)
+                                color = NexusColors.Warning, indeterminate = true)
                         }
                     }
                 }
@@ -1334,7 +1334,8 @@ private fun AgentDetailSheet(
                         color = NexusColors.Warning)
                     Text(oa.task.title, fontWeight = FontWeight.SemiBold,
                         color = NexusColors.TextPrimary)
-                    Text("status ${oa.task.status} · progress ${oa.task.progress}%",
+                    Text(if (oa.task.status == "running") "status running"
+                        else "status ${oa.task.status} · progress ${oa.task.progress}%",
                         style = MaterialTheme.typography.bodySmall,
                         color = NexusColors.TextSecondary)
                 }
@@ -1430,8 +1431,11 @@ private fun OfficeCommandDialog(vm: NexusViewModel, ovm: OfficeViewModel,
     var text by remember { mutableStateOf("") }
     var skipMeeting by remember { mutableStateOf(false) }
     var showManagerPicker by remember { mutableStateOf(false) }
+    var showProjectPicker by remember { mutableStateOf(false) }
+    var projectId by remember { mutableStateOf(0L) }
     val meeting = ovm.meeting
     val agents = office.agents.map { it.agent }
+    val projects = office.projects
     val enabled = agents.filter { it.enabled }
     val boss = enabled.firstOrNull { it.id == ovm.managerId }
         ?: enabled.firstOrNull { it.role == "architect" }
@@ -1465,6 +1469,38 @@ private fun OfficeCommandDialog(vm: NexusViewModel, ovm: OfficeViewModel,
                                 DropdownMenuItem(
                                     text = { Text("${a.name} · ${a.role.ifBlank { "agent" }}") },
                                     onClick = { ovm.updateManager(a.id); showManagerPicker = false })
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                // project binding — without one, tasks are chat-only and
+                // nothing is committed to a repo or built on GitHub
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Project:", style = MaterialTheme.typography.bodyMedium,
+                        color = NexusColors.TextSecondary)
+                    Spacer(Modifier.width(8.dp))
+                    Box {
+                        Text(projects.firstOrNull { it.id == projectId }?.name
+                            ?: "— tanpa project —",
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (projectId != 0L) NexusColors.Primary
+                                else NexusColors.TextSecondary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(NexusColors.Elevated)
+                                .border(1.dp, NexusColors.Border, RoundedCornerShape(6.dp))
+                                .clickable { showProjectPicker = true }
+                                .padding(horizontal = 10.dp, vertical = 4.dp))
+                        DropdownMenu(expanded = showProjectPicker,
+                            onDismissRequest = { showProjectPicker = false }) {
+                            DropdownMenuItem(
+                                text = { Text("— tanpa project (chat saja) —") },
+                                onClick = { projectId = 0; showProjectPicker = false })
+                            projects.forEach { p ->
+                                DropdownMenuItem(
+                                    text = { Text("${p.name} · ${p.repoFullName}") },
+                                    onClick = { projectId = p.id; showProjectPicker = false })
                             }
                         }
                     }
@@ -1508,13 +1544,14 @@ private fun OfficeCommandDialog(vm: NexusViewModel, ovm: OfficeViewModel,
                 if (boss != null && text.isNotBlank() && !meeting) {
                     val req = text.trim()
                     if (skipMeeting) {
-                        vm.autoPlan(boss.id, req)
+                        vm.autoPlan(boss.id, req, projectId = projectId)
                         vm.runReadyTasks()
                     } else {
                         ovm.startMeeting(req) { transcript ->
                             val enriched = req + if (transcript.isBlank()) ""
                                 else "\n\n--- HASIL DISKUSI TIM ---\n$transcript"
-                            vm.autoPlan(boss.id, enriched, selfAssign = true)
+                            vm.autoPlan(boss.id, enriched, projectId = projectId,
+                                selfAssign = true)
                             vm.runReadyTasks()
                         }
                     }

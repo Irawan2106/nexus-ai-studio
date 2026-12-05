@@ -57,8 +57,8 @@ import com.nexus.studio.ui.AgentChatScreen
 import com.nexus.studio.ui.ConsoleScreen
 import com.nexus.studio.ui.DashboardScreen
 import com.nexus.studio.ui.FactoryScreen
-import com.nexus.studio.ui.NexusColors
-import com.nexus.studio.ui.NexusTheme
+import com.nexus.studio.core.designsystem.NexusColors
+import com.nexus.studio.core.designsystem.NexusTheme
 import com.nexus.studio.ui.ProjectDetailScreen
 import com.nexus.studio.ui.ProjectsScreen
 import com.nexus.studio.ui.SettingsScreen

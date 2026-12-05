@@ -1,4 +1,6 @@
 pluginManagement {
+    // Convention plugins (build logic shared by all modules).
+    includeBuild("build-logic")
     repositories {
         google()
         mavenCentral()
@@ -13,4 +15,10 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "nexus-ai-studio"
+
+// Entry point
 include(":app")
+
+// Foundation modules — features depend on these, never the other way round.
+include(":core:common")
+include(":core:designsystem")
