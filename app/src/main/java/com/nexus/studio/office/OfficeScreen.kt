@@ -609,7 +609,11 @@ private fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
         a.moving -> if (frame) OfficeArt.Pose.WALK_A else OfficeArt.Pose.WALK_B
         oa.status == OfficeStatus.COMPLETED -> OfficeArt.Pose.CELEBRATE
         oa.status == OfficeStatus.FAILED -> OfficeArt.Pose.FAIL
-        discussions.containsKey(oa.agent.id) -> OfficeArt.Pose.TALK
+        discussions.containsKey(oa.agent.id) ->
+            if (a.sit) {
+                // seated at the meeting table: gesture / listen alternately
+                if (actFrame) OfficeArt.Pose.MEET else OfficeArt.Pose.SIT_B
+            } else OfficeArt.Pose.TALK
         oa.status == OfficeStatus.IDLE && a.perchUntil > now ->
             if (frame) OfficeArt.Pose.SIT_A else OfficeArt.Pose.SIT_B
         oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE -> when (a.act) {

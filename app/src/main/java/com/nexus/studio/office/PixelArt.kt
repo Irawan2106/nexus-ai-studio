@@ -327,7 +327,7 @@ object OfficeArt {
     enum class Pose {
         STAND, IDLE_A, IDLE_B, BLINK, WALK_A, WALK_B, TYPE_A, TYPE_B,
         THINK, TALK, CELEBRATE, FAIL, SIT_A, SIT_B,
-        SLEEP, GAME, READ, COFFEE, STRETCH, PHONE
+        SLEEP, GAME, READ, COFFEE, STRETCH, PHONE, MEET
     }
 
     /** 16x22 chibi android. pose selects the frame; archetype selects palette. */
@@ -389,9 +389,9 @@ object OfficeArt {
             Pose.IDLE_B -> { headDy = -1; bob = -1 }
             Pose.WALK_A -> { legL = -1; legR = 1; armL = ArmMode.FWD; armR = ArmMode.DOWN }
             Pose.WALK_B -> { legL = 1; legR = -1; armL = ArmMode.DOWN; armR = ArmMode.FWD; bob = -1 }
-            Pose.TYPE_A -> { armL = ArmMode.FWD; armR = ArmMode.FWD }
-            Pose.TYPE_B -> { armL = ArmMode.FWD2; armR = ArmMode.FWD2; headDy = 1 }
-            Pose.THINK -> { armR = ArmMode.CHIN; headDy = -1 }
+            Pose.TYPE_A -> { crouch = true; armL = ArmMode.FWD; armR = ArmMode.FWD }
+            Pose.TYPE_B -> { crouch = true; armL = ArmMode.FWD2; armR = ArmMode.FWD2; headDy = 1 }
+            Pose.THINK -> { crouch = true; armR = ArmMode.CHIN; headDy = -1 }
             Pose.TALK -> { armR = ArmMode.UP }
             Pose.CELEBRATE -> { armL = ArmMode.UP; armR = ArmMode.UP; headDy = -1 }
             Pose.FAIL -> { headDy = 2; armL = ArmMode.SLUMP; armR = ArmMode.SLUMP }
@@ -403,6 +403,7 @@ object OfficeArt {
             Pose.COFFEE -> { armR = ArmMode.CHIN }
             Pose.STRETCH -> { armL = ArmMode.UP; armR = ArmMode.UP; headDy = -1 }
             Pose.PHONE -> { armR = ArmMode.UP }
+            Pose.MEET -> { crouch = true; armR = ArmMode.UP; headDy = -1 }
             Pose.STAND, Pose.IDLE_A, Pose.BLINK -> { eyesClosed = pose == Pose.BLINK }
         }
         val hy = headDy + bob

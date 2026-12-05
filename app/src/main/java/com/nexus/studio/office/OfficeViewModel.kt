@@ -337,13 +337,20 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     private fun targetFor(
         oa: OfficeAgent, ordinal: Int, now: Long, a: ActorState, idleCount: Int,
     ): Pair<Pair<Int, Int>, Boolean> {
-        // active summon overrides normal routing until it expires
+        // active summon/meeting overrides normal routing until it expires —
+        // agents take actual seats when the room has them
         val g = gatherRoom
         if (g != null) {
             if (now < gatherUntil) {
-                val spots = OfficeMap.idleSpots(g)
-                if (spots.isNotEmpty())
-                    return spots[(oa.agent.id % spots.size).toInt()] to false
+                val seats = OfficeMap.seatSpots(g)
+                // rooms with enough chairs (meeting, break, plaza…) → everyone
+                // sits; sparse rooms mix seats + floor spots, seats first
+                val spots = if (seats.size >= 5) seats
+                    else (seats + OfficeMap.idleSpots(g)).distinct()
+                if (spots.isNotEmpty()) {
+                    val t = spots[(oa.agent.id % spots.size).toInt()]
+                    return t to (t in seats)
+                }
             } else gatherRoom = null
         }
         return when (oa.status) {
