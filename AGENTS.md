@@ -19,6 +19,22 @@
 - Dashboard (ui/Dashboard.kt) collects all Room Flows directly — keep it reactive, no fake stats.
 - Task execution (`launchTask`/`runAgentTask` in NexusViewModel.kt): chat-based, but tasks with a `projectId`+repo get a `===FILE: path===…===END===` output contract — parsed by `parseFileBlocks` and committed via `commitRepoFile` (Contents API, fetches `sha` for updates). On agent failure, `pickFallbackAgent` retries with another enabled agent (same role first, max `MAX_FALLBACKS`=4). When all of a project's tasks complete, `maybeAutoBuild` auto-triggers a build once per session (`autoBuiltProjects`). `autoPlan(agentId, request, projectId)` binds generated tasks to a project. Auto-fix loop: `pollBuilds` detects a newly-failed build → `autoFixBuild` creates a priority-1 "Auto-fix build #N" task (status `running` so `runReadyTasks` can't double-pick it) with the job-log tail in the description → `launchTask` runs it (with agent fallback) → on success `rebuildAfterTask` triggers `triggerBuild`+`pollBuilds` again. Caps: `MAX_AUTO_FIX`=3 per project per session (`autoFixCount`, reset on success), `autoFixLaunched` dedupes by runId. Rebuild tasks skip `maybeAutoBuild` to avoid double-dispatch.
 
+## Slice 5 — Communication Hub + Shared Memory (ACC'd, NOT started)
+
+User approved slice 5 + will send slice 6 prompt; keep discussing first,
+do NOT implement until user says go. Open decisions from discussion:
+- Agent participation model in channels: @mention + task-channel auto
+  (user to confirm), not all-members auto-reply.
+- Old agent_messages: keep for Agents screen; optionally import as DM
+  channels in hub (user to confirm).
+- Memory approval: agent-proposed -> pending, user/system -> approved.
+- Build order: 5A DB+hub UI+user->agent real send; 5B mediation +
+  delivery states + events; 5C shared memory + retrieval; 5D office/
+  observer wiring. Each slice separately acc'd & built.
+- Reuse: AgentClient.sendChat transport, agent_events (eventType is
+  free String), office_commands managerId as Gemini coordinator,
+  agent_messages stays for Agents screen. New tables -> DB v6 additive.
+
 ## Office 4.2 — pending slice (user will send prompt)
 
 Live: 40x72 portrait map, ObliqueArt 2.5D renderer, Kenney CC0 sprites
