@@ -530,7 +530,7 @@ private fun DrawScope.drawAgents(
                 drawText(tm, "z",
                     topLeft = Offset(a.x * OfficeMap.TILE + 8f + i * 3f,
                         top - 4f - t * 18f),
-                    style = zs.copy(alpha = (1f - t) * 0.9f))
+                    style = zs.copy(color = Color(0xFF94A3B8).copy(alpha = (1f - t) * 0.9f)))
             }
         }
     }
