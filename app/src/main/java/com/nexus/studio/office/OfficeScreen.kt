@@ -86,8 +86,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import android.app.Activity
-import android.content.pm.ActivityInfo
 import android.content.res.Configuration
 import androidx.navigation.NavHostController
 import com.google.gson.JsonParser
@@ -141,16 +139,6 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     val isLandscape = LocalConfiguration.current.orientation ==
         Configuration.ORIENTATION_LANDSCAPE
 
-    // office map is wide — force landscape only while this screen is shown
-    val activity = LocalContext.current as? Activity
-    DisposableEffect(Unit) {
-        val prev = activity?.requestedOrientation
-        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
-        onDispose {
-            activity?.requestedOrientation =
-                prev ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-    }
     DisposableEffect(Unit) {
         ovm.officeVisible = true
         onDispose { ovm.officeVisible = false }
