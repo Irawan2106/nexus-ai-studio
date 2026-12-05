@@ -343,48 +343,48 @@ object OfficeArt {
 
     private fun pal(arch: Archetype, seed: Long = 0): Pal {
         val p = when (arch) {
-        Archetype.GEMINI -> Pal(
-            suit = 0xFFE9EEF6.toInt(), suitD = 0xFFB9C4D6.toInt(),
-            accent = 0xFF22D3EE.toInt(), visor = 0xFF7DEBFF.toInt(),
-            hair = 0xFFC7D2E4.toInt(), skin = 0xFFD9E2EE.toInt(),
-            pants = 0xFF8FA0BC.toInt(), shoe = 0xFF39424F.toInt(),
-            trim = 0xFFDCE6F2.toInt())
-        Archetype.OPENCODE -> Pal(
-            suit = 0xFF1B2230.toInt(), suitD = 0xFF111826.toInt(),
-            accent = 0xFF22D3EE.toInt(), visor = 0xFF22D3EE.toInt(),
-            hair = 0xFF0E1219.toInt(), skin = 0xFF2A3345.toInt(),
-            pants = 0xFF161D2A.toInt(), shoe = 0xFF0B0F18.toInt(),
-            trim = 0xFF0A0E16.toInt())
-        Archetype.DEVIN -> Pal(
-            suit = 0xFF171A22.toInt(), suitD = 0xFF10131B.toInt(),
-            accent = 0xFFA78BFA.toInt(), visor = 0xFFC4B5FD.toInt(),
-            hair = 0xFF0C0E14.toInt(), skin = 0xFF232A3D.toInt(),
-            pants = 0xFF141821.toInt(), shoe = 0xFF0A0D15.toInt(),
-            trim = 0xFF0B0E17.toInt())
-        Archetype.GROK -> Pal(
-            suit = 0xFF1D212B.toInt(), suitD = 0xFF141824.toInt(),
-            accent = 0xFFE2E8F0.toInt(), visor = 0xFFF1F5F9.toInt(),
-            hair = 0xFF0B0D13.toInt(), skin = 0xFF262E40.toInt(),
-            pants = 0xFF151926.toInt(), shoe = 0xFF090C14.toInt(),
-            trim = 0xFF10141F.toInt())
-        Archetype.KILO -> Pal(
-            suit = 0xFF101820.toInt(), suitD = 0xFF0A0F16.toInt(),
-            accent = 0xFF34D399.toInt(), visor = 0xFF6EE7B7.toInt(),
-            hair = 0xFF0A0C10.toInt(), skin = 0xFF1F2836.toInt(),
-            pants = 0xFF131A24.toInt(), shoe = 0xFF080B11.toInt(),
-            trim = 0xFF0C1119.toInt())
-        Archetype.HERMES -> Pal(
-            suit = 0xFF241A12.toInt(), suitD = 0xFF1A120C.toInt(),
-            accent = 0xFFF59E0B.toInt(), visor = 0xFFFCD34D.toInt(),
-            hair = 0xFF2A2018.toInt(), skin = 0xFF3A2E22.toInt(),
-            pants = 0xFF201812.toInt(), shoe = 0xFF120D08.toInt(),
-            trim = 0xFF1E150E.toInt())
-        Archetype.GENERIC -> Pal(
-            suit = 0xFF2B3345.toInt(), suitD = 0xFF1E2635.toInt(),
-            accent = 0xFF22D3EE.toInt(), visor = 0xFF67E8F9.toInt(),
-            hair = 0xFF3A4356.toInt(), skin = 0xFF3B465E.toInt(),
-            pants = 0xFF232B3C.toInt(), shoe = 0xFF141926.toInt(),
-            trim = 0xFF1A2233.toInt())
+            Archetype.GEMINI -> Pal(
+                suit = 0xFFE9EEF6.toInt(), suitD = 0xFFB9C4D6.toInt(),
+                accent = 0xFF22D3EE.toInt(), visor = 0xFF7DEBFF.toInt(),
+                hair = 0xFFC7D2E4.toInt(), skin = 0xFFD9E2EE.toInt(),
+                pants = 0xFF8FA0BC.toInt(), shoe = 0xFF39424F.toInt(),
+                trim = 0xFFDCE6F2.toInt())
+            Archetype.OPENCODE -> Pal(
+                suit = 0xFF1B2230.toInt(), suitD = 0xFF111826.toInt(),
+                accent = 0xFF22D3EE.toInt(), visor = 0xFF22D3EE.toInt(),
+                hair = 0xFF0E1219.toInt(), skin = 0xFF2A3345.toInt(),
+                pants = 0xFF161D2A.toInt(), shoe = 0xFF0B0F18.toInt(),
+                trim = 0xFF0A0E16.toInt())
+            Archetype.DEVIN -> Pal(
+                suit = 0xFF171A22.toInt(), suitD = 0xFF10131B.toInt(),
+                accent = 0xFFA78BFA.toInt(), visor = 0xFFC4B5FD.toInt(),
+                hair = 0xFF0C0E14.toInt(), skin = 0xFF232A3D.toInt(),
+                pants = 0xFF141821.toInt(), shoe = 0xFF0A0D15.toInt(),
+                trim = 0xFF0B0E17.toInt())
+            Archetype.GROK -> Pal(
+                suit = 0xFF1D212B.toInt(), suitD = 0xFF141824.toInt(),
+                accent = 0xFFE2E8F0.toInt(), visor = 0xFFF1F5F9.toInt(),
+                hair = 0xFF0B0D13.toInt(), skin = 0xFF262E40.toInt(),
+                pants = 0xFF151926.toInt(), shoe = 0xFF090C14.toInt(),
+                trim = 0xFF10141F.toInt())
+            Archetype.KILO -> Pal(
+                suit = 0xFF101820.toInt(), suitD = 0xFF0A0F16.toInt(),
+                accent = 0xFF34D399.toInt(), visor = 0xFF6EE7B7.toInt(),
+                hair = 0xFF0A0C10.toInt(), skin = 0xFF1F2836.toInt(),
+                pants = 0xFF131A24.toInt(), shoe = 0xFF080B11.toInt(),
+                trim = 0xFF0C1119.toInt())
+            Archetype.HERMES -> Pal(
+                suit = 0xFF241A12.toInt(), suitD = 0xFF1A120C.toInt(),
+                accent = 0xFFF59E0B.toInt(), visor = 0xFFFCD34D.toInt(),
+                hair = 0xFF2A2018.toInt(), skin = 0xFF3A2E22.toInt(),
+                pants = 0xFF201812.toInt(), shoe = 0xFF120D08.toInt(),
+                trim = 0xFF1E150E.toInt())
+            Archetype.GENERIC -> Pal(
+                suit = 0xFF2B3345.toInt(), suitD = 0xFF1E2635.toInt(),
+                accent = 0xFF22D3EE.toInt(), visor = 0xFF67E8F9.toInt(),
+                hair = 0xFF3A4356.toInt(), skin = 0xFF3B465E.toInt(),
+                pants = 0xFF232B3C.toInt(), shoe = 0xFF141926.toInt(),
+                trim = 0xFF1A2233.toInt())
         }
         // GENERIC agents get a per-id hue jitter on accent/visor so each
         // team member looks distinct even without a dedicated archetype
