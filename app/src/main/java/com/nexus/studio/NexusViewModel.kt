@@ -322,8 +322,8 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                         // same problem — only auto-fix the newest one
                         val newestFailedAt = arr.mapNotNull { el ->
                             val o = el.asJsonObject
-                            o.get("created_at")?.asString?.takeIf {
-                                o.s("conclusion") == "failure" }
+                            o.get("created_at")?.takeIf { it.isJsonPrimitive }?.asString
+                                ?.takeIf { o.s("conclusion") == "failure" }
                         }.maxOrNull() ?: ""
                         for (i in 0 until arr.size()) {
                             val r = arr.get(i).asJsonObject
