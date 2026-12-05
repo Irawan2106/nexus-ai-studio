@@ -318,8 +318,6 @@ public class MainActivity extends AppCompatActivity {
     private fun workflow() = """name: build
 
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 concurrency:
