@@ -18,10 +18,12 @@ import com.nexus.studio.data.Settings
 import com.nexus.studio.network.AgentClient
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
@@ -277,6 +279,7 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
             EventKind.SYSTEM, "Rapat tim — semua agent berkumpul membahas project"))
         val participants = _office.value.agents.filter { it.agent.enabled }
         val said = HashMap<Long, Pair<String, String>>()
+        val transcript = coroutineScope {
         val jobs = participants.map { oa ->
             async {
                 val id = oa.agent.id
@@ -307,9 +310,10 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         jobs.awaitAll()
-        val transcript = participants.mapNotNull { oa ->
+        participants.mapNotNull { oa ->
             said[oa.agent.id]?.let { "${it.first}: ${it.second}" }
         }.joinToString("\n")
+        }
         postOfficeEvent(OfficeEvent(System.currentTimeMillis(), 0, "SYSTEM",
             EventKind.SYSTEM,
             "Rapat selesai — ${said.size}/${participants.size} agent bicara"))
@@ -417,7 +421,10 @@ $discussion"""
             val options = try {
                 com.google.gson.JsonParser.parseString(cmd.optionsJson).asJsonArray
             } catch (_: Exception) { null }
-            val opt = options?.getOrNull(cmd.chosenIndex)?.asJsonObject
+            val opt = options?.let {
+                if (cmd.chosenIndex in 0 until it.size())
+                    it.get(cmd.chosenIndex).asJsonObject else null
+            }
             val stages = opt?.getAsJsonArray("stages")
             if (opt == null || stages == null || stages.size() == 0) {
                 // "Otomatis" / empty plan → legacy autoPlan path
@@ -462,7 +469,11 @@ $discussion"""
         val cmd = _commands.value.firstOrNull { it.status == "executing" } ?: return
         val ids = try {
             com.google.gson.JsonParser.parseString(cmd.stagesJson).asJsonArray
-                .mapNotNull { it.asJsonObject.get("taskId")?.asLong?.takeIf { id -> id > 0 } }
+                .mapNotNull {
+                    it.asJsonObject.get("taskId")
+                        ?.takeIf { e -> e.isJsonPrimitive }?.asLong
+                        ?.takeIf { id -> id > 0 }
+                }
         } catch (_: Exception) { emptyList() }
         // autoPlan path has no stage map — consider it finished when no
         // pending/running tasks remain for this command's project era

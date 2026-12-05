@@ -160,13 +160,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                 onToggleTasks = { showTasks = !showTasks },
                 onCommand = { showCommand = true },
                 onSettings = { showSettings = true },
-                onHome = { nav.navigate("dashboard") {
-                    popUpTo(nav.graph.findStartDestination().id) {
-                        saveState = true
-                    }
-                    launchSingleTop = true
-                    restoreState = true
-                } },
+                onHome = { nav.navigate("dashboard") },
                 floating = true,
             )
             if (showFeed) {
@@ -489,14 +483,14 @@ private fun DrawScope.drawLights(now: Long, reducedMotion: Boolean) {
             0.92f + 0.08f * kotlin.math.sin(now / 700.0 + l.x)
         val c = Color(l.color)
         val r = l.radius * OfficeMap.TILE
-        drawOval(
+        drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(c.copy(alpha = 0.16f * flicker), Color.Transparent),
                 center = Offset(l.x * OfficeMap.TILE, l.y * OfficeMap.TILE),
                 radius = r,
             ),
-            topLeft = Offset(l.x * OfficeMap.TILE - r, l.y * OfficeMap.TILE - r),
-            size = Size(r * 2, r * 2),
+            radius = r,
+            center = Offset(l.x * OfficeMap.TILE, l.y * OfficeMap.TILE),
         )
         // small bright bulb core at each fixture point
         drawCircle(c.copy(alpha = 0.5f * flicker), radius = 2.2f,
@@ -531,8 +525,10 @@ private fun planRowsOf(cmd: OfficeCommand, office: OfficeState): List<PlanRow> {
 private fun planTitleOf(cmd: OfficeCommand, office: OfficeState): String {
     val key = try {
         val arr = JsonParser.parseString(cmd.optionsJson).asJsonArray
-        arr.getOrNull(cmd.chosenIndex)?.asJsonObject
-            ?.get("key")?.takeIf { it.isJsonPrimitive }?.asString
+        if (cmd.chosenIndex in 0 until arr.size())
+            arr.get(cmd.chosenIndex).asJsonObject
+                .get("key")?.takeIf { it.isJsonPrimitive }?.asString
+        else null
     } catch (_: Exception) { null }
     val done = planRowsOf(cmd, office).count { it.status == "completed" }
     val total = planRowsOf(cmd, office).size
