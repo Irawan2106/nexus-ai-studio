@@ -129,6 +129,8 @@ class OfficeEngine {
             agents = officeAgents,
             events = events.toList(),
             tasks = tasks,
+            projects = projects,
+            builds = builds,
             runningCount = running,
             doneCount = done,
             failCount = fail,

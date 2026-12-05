@@ -3,6 +3,7 @@ package com.nexus.studio.office
 import com.nexus.studio.data.AgentProfile
 import com.nexus.studio.data.AgentTask
 import com.nexus.studio.data.BuildRecord
+import com.nexus.studio.data.NexusProject
 
 /** Office-level activity status — derived ONLY from real NEXUS state. */
 enum class OfficeStatus {
@@ -74,6 +75,8 @@ data class OfficeState(
     val agents: List<OfficeAgent>,
     val events: List<OfficeEvent>,   // newest first
     val tasks: List<AgentTask>,
+    val projects: List<NexusProject> = emptyList(),
+    val builds: List<BuildRecord> = emptyList(),
     val runningCount: Int,
     val doneCount: Int,
     val failCount: Int,
