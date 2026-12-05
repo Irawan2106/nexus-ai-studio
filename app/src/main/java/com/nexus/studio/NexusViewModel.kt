@@ -26,6 +26,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.isActive
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -634,7 +635,6 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                     } else {
                         db.tasks().updateTask(taskId, "running", agent.id, 10, "", System.currentTimeMillis(), 0)
                     }
-                    db.tasks().updateProgress(taskId, "running", 50)
                     db.agents().setStatus(agent.id, "working")
                     agentJobs[agent.id] = coroutineContext.job
                     try {
@@ -740,9 +740,35 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 append("\n\nRespond with the implementation or concrete code changes. Be concise.")
             }
         }
-        val reply = agentClient.sendChat(agent.baseUrl,
-            settings.agentKey(agent.id).ifBlank { agent.apiKey }, agent.model,
-            listOf("system" to sysPrompt, "user" to task.title))
+        // Live progress: stream the reply and map real received chars onto
+        // 12–78%; the file-commit phase below adds the real per-file count.
+        val isProjectTask = project != null && project.repoFullName.isNotBlank()
+        val estChars = if (isProjectTask) 16_000 else 1_500
+        var genChars = 0
+        var lastPct = 10
+        val progressJob = viewModelScope.launch {
+            while (isActive) {
+                delay(700)
+                val pct = (12 + (kotlin.math.sqrt(genChars.toDouble() / estChars) * 66).toInt())
+                    .coerceAtMost(78)
+                if (pct > lastPct) {
+                    lastPct = pct
+                    db.tasks().updateProgress(task.id, "running", pct)
+                }
+            }
+        }
+        val reply = try {
+            agentClient.sendChatStream(agent.baseUrl,
+                settings.agentKey(agent.id).ifBlank { agent.apiKey }, agent.model,
+                listOf("system" to sysPrompt, "user" to task.title)) { n -> genChars = n }
+        } catch (e: Exception) {
+            // endpoint without SSE support → plain completion, progress stalls
+            agentClient.sendChat(agent.baseUrl,
+                settings.agentKey(agent.id).ifBlank { agent.apiKey }, agent.model,
+                listOf("system" to sysPrompt, "user" to task.title))
+        } finally {
+            progressJob.cancel()
+        }
 
         // Parse ===FILE: path=== blocks and commit them to the project repo.
         var summary = ""
@@ -762,18 +788,23 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                     p.endsWith("build.gradle.kts") || p.endsWith("build.gradle") ||
                     p.endsWith("settings.gradle.kts") || p.endsWith("settings.gradle") ||
                     p.endsWith("gradle.properties") || p.contains("libs.versions.toml")
-                for ((path, content) in files.take(20)) {
+                val toWrite = files.take(20)
+                for ((fi, pair) in toWrite.withIndex()) {
+                    val (path, content) = pair
                     if (isBuildCritical(path) && !isAutoFix) {
                         skipped += path
-                        continue
+                    } else {
+                        try {
+                            commitRepoFile(project, path, content,
+                                "task #${task.id}: ${task.title.take(60)}")
+                            committed += path
+                        } catch (e: Exception) {
+                            errors += "$path: ${e.message}"
+                        }
                     }
-                    try {
-                        commitRepoFile(project, path, content,
-                            "task #${task.id}: ${task.title.take(60)}")
-                        committed += path
-                    } catch (e: Exception) {
-                        errors += "$path: ${e.message}"
-                    }
+                    // real per-file commit progress: 80 → 98
+                    val cp = 80 + ((fi + 1) * 18) / toWrite.size.coerceAtLeast(1)
+                    db.tasks().updateProgress(task.id, "running", cp)
                 }
                 summary = buildString {
                     append("Committed ${committed.size} file ke ${project.repoFullName}:\n")

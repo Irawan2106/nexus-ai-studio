@@ -120,11 +120,10 @@ fun TasksScreen(vm: NexusViewModel) {
                             color = NexusColors.TextSecondary)
                         if (t.status == "running") {
                             Spacer(Modifier.height(6.dp))
-                            NexusProgressBar(t.progress.coerceIn(0, 100), color = NexusColors.Warning,
-                                indeterminate = true)
+                            NexusProgressBar(t.progress.coerceIn(0, 100), color = NexusColors.Warning)
                             Text(
                                 "agent ${agentName(t.agentId)} · ${formatElapsed(now - t.startedAt)}" +
-                                    if (t.status != "running" && t.progress in 1..99) " · ${t.progress}%" else "",
+                                    " · ${t.progress.coerceIn(0, 100)}%",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = NexusColors.Warning)
                         }

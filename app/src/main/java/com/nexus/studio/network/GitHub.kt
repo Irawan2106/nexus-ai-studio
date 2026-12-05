@@ -5,8 +5,13 @@ import com.google.gson.JsonObject
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.ResponseBody
+import okhttp3.ResponseBody.Companion.toResponseBody
+import com.google.gson.JsonParser
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import retrofit2.Response
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
@@ -265,6 +270,96 @@ class AgentClient {
         return resp.getAsJsonArray("choices")
             .get(0).asJsonObject.getAsJsonObject("message")
             .get("content").asString
+    }
+
+    private val streamHttp = OkHttpClient.Builder()
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(900, TimeUnit.SECONDS)
+        .build()
+
+    /**
+     * Streaming chat completion — same model fallback as [sendChat], but the
+     * response body is consumed as SSE and [onChars] fires with the running
+     * character count so callers can drive a live progress indicator.
+     */
+    suspend fun sendChatStream(
+        baseUrl: String, apiKey: String, model: String,
+        messages: List<Pair<String, String>>,
+        onChars: (Int) -> Unit,
+    ): String {
+        val free = freeModelsFor(baseUrl)
+        val candidates = when {
+            model == AUTO_MODEL -> free.ifEmpty { listOf("gpt-4o-mini") }
+            model.isBlank() -> free.ifEmpty { listOf("gpt-4o-mini") }
+            else -> listOf(model) + free.filter { it != model }
+        }.distinct()
+        var lastErr: Exception? = null
+        for (m in candidates) {
+            try {
+                return chatOnceStream(baseUrl, apiKey, m, messages, onChars)
+            } catch (e: Exception) {
+                lastErr = e
+                if (!isModelOrQuotaError(e)) throw e
+            }
+        }
+        throw lastErr ?: Exception("chat failed")
+    }
+
+    private suspend fun chatOnceStream(
+        baseUrl: String, apiKey: String, model: String,
+        messages: List<Pair<String, String>>,
+        onChars: (Int) -> Unit,
+    ): String = withContext(Dispatchers.IO) {
+        val msgs = com.google.gson.JsonArray()
+        messages.forEach { (role, content) ->
+            msgs.add(JsonObject().apply {
+                addProperty("role", role)
+                addProperty("content", content)
+            })
+        }
+        val body = JsonObject().apply {
+            addProperty("model", model)
+            addProperty("stream", true)
+            add("messages", msgs)
+        }
+        var normalized = baseUrl.trim().trimEnd('/')
+        if (!normalized.startsWith("http")) normalized = "https://$normalized"
+        val req = Request.Builder()
+            .url("$normalized/chat/completions")
+            .header("Content-Type", "application/json")
+            .apply { if (apiKey.isNotBlank()) header("Authorization", "Bearer $apiKey") }
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        streamHttp.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) {
+                val code = resp.code
+                resp.body?.close()
+                throw retrofit2.HttpException(
+                    retrofit2.Response.error<Any>(code, "".toResponseBody(null)))
+            }
+            val src = resp.body!!.source()
+            val out = StringBuilder()
+            while (true) {
+                val line = src.readUtf8Line() ?: break
+                if (!line.startsWith("data:")) continue
+                val data = line.removePrefix("data:").trim()
+                if (data == "[DONE]") break
+                try {
+                    val choices = JsonParser.parseString(data).asJsonObject
+                        .getAsJsonArray("choices") ?: continue
+                    if (choices.size() == 0) continue
+                    val delta = choices.get(0).asJsonObject
+                        .getAsJsonObject("delta") ?: continue
+                    val c = delta.get("content")
+                        ?.takeIf { it.isJsonPrimitive }?.asString
+                    if (!c.isNullOrEmpty()) {
+                        out.append(c)
+                        onChars(out.length)
+                    }
+                } catch (_: Exception) { /* keepalives / partial JSON */ }
+            }
+            out.toString()
+        }
     }
 
     companion object { const val AUTO_MODEL = "auto" }

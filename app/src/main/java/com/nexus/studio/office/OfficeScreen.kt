@@ -1544,8 +1544,15 @@ private fun OfficeTaskStrip(
                             color = sc, maxLines = 1)
                         if (t.status == "running") {
                             Spacer(Modifier.height(4.dp))
-                            NexusProgressBar(t.progress.coerceIn(0, 100),
-                                color = NexusColors.Warning, indeterminate = true)
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                NexusProgressBar(t.progress.coerceIn(0, 100),
+                                    color = NexusColors.Warning,
+                                    modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(6.dp))
+                                Text("${t.progress.coerceIn(0, 100)}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = NexusColors.Warning)
+                            }
                         }
                     }
                 }
@@ -1589,8 +1596,7 @@ private fun AgentDetailSheet(
                         color = NexusColors.Warning)
                     Text(oa.task.title, fontWeight = FontWeight.SemiBold,
                         color = NexusColors.TextPrimary)
-                    Text(if (oa.task.status == "running") "status running"
-                        else "status ${oa.task.status} · progress ${oa.task.progress}%",
+                    Text("status ${oa.task.status} · progress ${oa.task.progress}%",
                         style = MaterialTheme.typography.bodySmall,
                         color = NexusColors.TextSecondary)
                 }
