@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -1421,16 +1423,47 @@ private fun OfficeCommandDialog(vm: NexusViewModel, ovm: OfficeViewModel,
                                 onDismiss: () -> Unit) {
     var text by remember { mutableStateOf("") }
     var skipMeeting by remember { mutableStateOf(false) }
+    var showManagerPicker by remember { mutableStateOf(false) }
     val meeting = ovm.meeting
     val agents = office.agents.map { it.agent }
-    val boss = agents.firstOrNull { it.role == "architect" && it.enabled }
-        ?: agents.firstOrNull { it.name.contains("gemini", true) && it.enabled }
-        ?: agents.firstOrNull { it.enabled }
+    val enabled = agents.filter { it.enabled }
+    val boss = enabled.firstOrNull { it.id == ovm.managerId }
+        ?: enabled.firstOrNull { it.role == "architect" }
+        ?: enabled.firstOrNull { it.name.contains("gemini", true) }
+        ?: enabled.firstOrNull()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Perintah ke mandor") },
+        title = { Text("Perintah ke Manager") },
         text = {
             Column {
+                // manager picker — user chooses who runs the office
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Manager:", style = MaterialTheme.typography.bodyMedium,
+                        color = NexusColors.TextSecondary)
+                    Spacer(Modifier.width(8.dp))
+                    Box {
+                        Text(boss?.name ?: "—", fontWeight = FontWeight.SemiBold,
+                            color = NexusColors.Primary,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(NexusColors.Elevated)
+                                .border(1.dp, NexusColors.Border, RoundedCornerShape(6.dp))
+                                .clickable { showManagerPicker = true }
+                                .padding(horizontal = 10.dp, vertical = 4.dp))
+                        DropdownMenu(expanded = showManagerPicker,
+                            onDismissRequest = { showManagerPicker = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Otomatis (architect/Gemini)") },
+                                onClick = { ovm.updateManager(0); showManagerPicker = false })
+                            enabled.forEach { a ->
+                                DropdownMenuItem(
+                                    text = { Text("${a.name} · ${a.role.ifBlank { "agent" }}") },
+                                    onClick = { ovm.updateManager(a.id); showManagerPicker = false })
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
                 Text(
                     if (meeting) "Rapat tim sedang berlangsung — agent berdiskusi soal project."
                     else if (boss != null && !skipMeeting)

@@ -78,6 +78,9 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var zoom by mutableStateOf(prefs.getFloat("zoom", 1.0f))
         private set
+    /** Chosen office manager agent id; 0 = auto (architect → gemini → first). */
+    var managerId by mutableStateOf(prefs.getLong("manager", 0L))
+        private set
 
     fun updateAnimations(v: Boolean) = persist("anim", v) { animations = v }
     fun updateReducedMotion(v: Boolean) = persist("rm", v) { reducedMotion = v }
@@ -87,6 +90,9 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     fun updateSfx(v: Boolean) = persist("sfx", v) { sfx = v }
     fun updatePerfMode(v: Boolean) = persist("perf", v) { perfMode = v }
     fun updateZoom(v: Float) = persistF("zoom", v.coerceIn(0.6f, 4f)) { zoom = v.coerceIn(0.6f, 4f) }
+    fun updateManager(id: Long) {
+        prefs.edit().putLong("manager", id).apply(); managerId = id
+    }
 
     private fun persist(key: String, v: Boolean, apply: () -> Unit) {
         prefs.edit().putBoolean(key, v).apply(); apply()
