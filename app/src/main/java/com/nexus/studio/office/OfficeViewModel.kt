@@ -36,7 +36,8 @@ data class ActorState(
     var nextWander: Long = 0,
     // ambient idle activity
     var act: IdleAct = IdleAct.NONE,
-    var actUntil: Long = 0,
+    var actUntil: Long = 0,          // activity clock starts on arrival
+    var actTravelUntil: Long = 0,    // give-up deadline while walking to spot
     var nextAct: Long = 0,
     var actSpot: Int = 0,
     // human-ish movement
@@ -367,16 +368,29 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
             OfficeStatus.IDLE -> {
                 val homeSpots = OfficeMap.idleSpots(oa.homeRoom)
                 if (homeSpots.isEmpty()) return OfficeMap.boardGather.first() to false
-                // active ambient activity — hold the spot until it expires
+                // active ambient activity — walk to the spot first, the
+                // activity clock only starts once the agent has arrived
                 if (a.act != IdleAct.NONE) {
-                    if (now < a.actUntil) {
-                        val list = OfficeMap.actSpots(a.act).ifEmpty { homeSpots }
-                        val target = list[a.actSpot % list.size]
-                        val cur = a.tx to a.ty
-                        return (if (cur == target || a.moving || a.path.isNotEmpty())
-                            cur else target) to false
+                    val list = OfficeMap.actSpots(a.act).ifEmpty { homeSpots }
+                    val target = list[a.actSpot % list.size]
+                    val cur = a.tx to a.ty
+                    val arrived = cur == target && !a.moving && a.path.isEmpty()
+                    when {
+                        a.actUntil == 0L && now > a.actTravelUntil -> {
+                            a.act = IdleAct.NONE; a.actTravelUntil = 0
+                        }
+                        a.actUntil == 0L -> {
+                            if (arrived)
+                                a.actUntil = now + Random.nextLong(14_000, 34_000)
+                            return (if (cur == target || a.moving || a.path.isNotEmpty())
+                                cur else target) to false
+                        }
+                        now < a.actUntil -> return (if (cur == target ||
+                            a.moving || a.path.isNotEmpty()) cur else target) to false
+                        else -> {
+                            a.act = IdleAct.NONE; a.actUntil = 0; a.actTravelUntil = 0
+                        }
                     }
-                    a.act = IdleAct.NONE; a.actUntil = 0
                 }
                 // pick a new ambient activity every so often
                 if (now >= a.nextAct) {
@@ -393,7 +407,8 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
                     }
                     val spots = OfficeMap.actSpots(act).ifEmpty { homeSpots }
                     a.act = act
-                    a.actUntil = now + Random.nextLong(14_000, 34_000)
+                    a.actUntil = 0
+                    a.actTravelUntil = now + 45_000
                     a.wantPerch = false
                     a.actSpot = if (act == IdleAct.CHAT)
                         Random.nextInt(3) * 2 + (oa.agent.id % 2).toInt()

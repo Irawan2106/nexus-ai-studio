@@ -531,8 +531,9 @@ private fun DrawScope.drawAgents(
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
                 style = Stroke(width = 1f))
             drawText(tm, line, topLeft = Offset(bx + 5f, by + 2.5f), style = style)
-        } else if (oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE) {
-            // ambient activity notification bubble
+        } else if (oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE &&
+            !a.moving) {
+            // ambient activity notification bubble — only once arrived
             val (text, col) = actBubble(a.act, now)
             val style = TextStyle(color = NexusColors.TextPrimary,
                 fontSize = (7.5f / s).sp)
@@ -549,8 +550,8 @@ private fun DrawScope.drawAgents(
             drawText(tm, text, topLeft = Offset(bx + 5f, by + 2.5f), style = style)
         }
 
-        // floating "z z z" while napping
-        if (a.act == IdleAct.SLEEP && !reducedMotion) {
+        // floating "z z z" while napping (only when actually asleep on spot)
+        if (a.act == IdleAct.SLEEP && !a.moving && !reducedMotion) {
             val zs = TextStyle(color = Color(0xFF94A3B8), fontSize = (7f / s).sp,
                 fontWeight = FontWeight.Bold)
             for (i in 0..2) {
@@ -587,9 +588,9 @@ private fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
     if (reducedMotion) {
         if (a.moving) return OfficeArt.Pose.STAND
         if (discussions.containsKey(oa.agent.id)) return OfficeArt.Pose.TALK
-        if (oa.status == OfficeStatus.IDLE && a.perchUntil > now)
+        if (oa.status == OfficeStatus.IDLE && (a.sit || a.perchUntil > now))
             return OfficeArt.Pose.SIT_A
-        if (oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE)
+        if (oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE && !a.moving)
             return when (a.act) {
                 IdleAct.SLEEP -> OfficeArt.Pose.SLEEP
                 IdleAct.GAME -> OfficeArt.Pose.SIT_A
@@ -608,8 +609,10 @@ private fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
     }
     val frame = (now / 140L) % 2 == 0L
     val actFrame = (now / 650L) % 2 == 0L
+    // paused mid-walk counts as standing idle, not walking
+    val walking = a.moving && now >= a.pauseUntil
     return when {
-        a.moving -> if (frame) OfficeArt.Pose.WALK_A else OfficeArt.Pose.WALK_B
+        walking -> if (frame) OfficeArt.Pose.WALK_A else OfficeArt.Pose.WALK_B
         oa.status == OfficeStatus.COMPLETED -> OfficeArt.Pose.CELEBRATE
         oa.status == OfficeStatus.FAILED -> OfficeArt.Pose.FAIL
         discussions.containsKey(oa.agent.id) ->
@@ -617,9 +620,11 @@ private fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
                 // seated at the meeting table: gesture / listen alternately
                 if (actFrame) OfficeArt.Pose.MEET else OfficeArt.Pose.SIT_B
             } else OfficeArt.Pose.TALK
+        oa.status == OfficeStatus.IDLE && a.sit ->
+            if (frame) OfficeArt.Pose.SIT_A else OfficeArt.Pose.SIT_B
         oa.status == OfficeStatus.IDLE && a.perchUntil > now ->
             if (frame) OfficeArt.Pose.SIT_A else OfficeArt.Pose.SIT_B
-        oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE -> when (a.act) {
+        oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE && !a.moving -> when (a.act) {
             IdleAct.SLEEP -> OfficeArt.Pose.SLEEP
             IdleAct.GAME -> if (actFrame) OfficeArt.Pose.GAME else OfficeArt.Pose.TYPE_B
             IdleAct.READ -> OfficeArt.Pose.READ
