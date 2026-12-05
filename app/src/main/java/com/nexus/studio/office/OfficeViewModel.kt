@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.sqrt
 import kotlin.random.Random
 
@@ -121,6 +122,18 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     val commands: StateFlow<List<OfficeCommand>> = _commands
     private var processingCommand = false
 
+    // ---------- agent health: real reachability probe ----------
+    private val _unreachable = MutableStateFlow<Set<Long>>(emptySet())
+
+    /** Publish reduced state with unreachable agents flipped to OFFLINE. */
+    private fun publishOffice(st: OfficeState) {
+        val un = _unreachable.value
+        _office.value = if (un.isEmpty()) st else st.copy(
+            agents = st.agents.map {
+                if (it.agent.id in un) it.copy(status = OfficeStatus.OFFLINE) else it
+            })
+    }
+
     private var lastInputs: Quad? = null
     private class Quad(
         val agents: List<AgentProfile>,
@@ -141,13 +154,23 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
             ) { a, t, b, p -> Quad(a, t, b, p) }
                 .collect { q ->
                     lastInputs = q
-                    _office.value = engine.reduce(q.agents, q.tasks, q.builds, q.projects,
-                        System.currentTimeMillis())
+                    publishOffice(engine.reduce(q.agents, q.tasks, q.builds, q.projects,
+                        System.currentTimeMillis()))
                     maybeBeep(_office.value)
                 }
         }
         viewModelScope.launch {
             db.commands().commands().collect { _commands.value = it }
+        }
+        viewModelScope.launch {
+            // probe every agent endpoint; dead gateways show as OFFLINE and
+            // feed events announce the transitions (auto-recovery is handled
+            // by the agent bridge watchdog on the host)
+            delay(3_000)
+            while (isActive) {
+                checkAgentHealth()
+                delay(60_000)
+            }
         }
         viewModelScope.launch {
             // resume commands the dead process left mid-pipeline, and watch
@@ -162,8 +185,8 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
                 tickActors()
                 // periodically re-reduce so transient COMPLETED/FAILED decay to IDLE
                 if (++tick % 10 == 0) lastInputs?.let { q ->
-                    _office.value = engine.reduce(q.agents, q.tasks, q.builds, q.projects,
-                        System.currentTimeMillis())
+                    publishOffice(engine.reduce(q.agents, q.tasks, q.builds, q.projects,
+                        System.currentTimeMillis()))
                 }
             }
         }
@@ -190,8 +213,47 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     private fun postOfficeEvent(e: OfficeEvent) {
         engine.postEvent(e)
         lastInputs?.let { q ->
-            _office.value = engine.reduce(q.agents, q.tasks, q.builds, q.projects,
-                System.currentTimeMillis())
+            publishOffice(engine.reduce(q.agents, q.tasks, q.builds, q.projects,
+                System.currentTimeMillis()))
+        }
+    }
+
+    /** GET /models per enabled agent (6 s cap, parallel) → unreachable set. */
+    private suspend fun checkAgentHealth() {
+        val agents = try {
+            db.agents().agents().first().filter { it.enabled }
+        } catch (_: Exception) { return }
+        if (agents.isEmpty()) { _unreachable.value = emptySet(); return }
+        val down = coroutineScope {
+            agents.map { a -> async {
+                val ok = try {
+                    withTimeoutOrNull(6_000) {
+                        agentClient.listModels(a.baseUrl,
+                            secrets.agentKey(a.id).ifBlank { a.apiKey })
+                        true
+                    } ?: false
+                } catch (_: Exception) { false }
+                a.id to ok
+            } }.awaitAll()
+        }.filterValues { !it }.keys
+        val prev = _unreachable.value
+        if (down == prev) return
+        _unreachable.value = down
+        val now = System.currentTimeMillis()
+        (prev - down).forEach { id ->
+            agents.firstOrNull { it.id == id }?.let {
+                postOfficeEvent(OfficeEvent(now, id, it.name, EventKind.SYSTEM,
+                    "${it.name} online kembali"))
+            }
+        }
+        (down - prev).forEach { id ->
+            agents.firstOrNull { it.id == id }?.let {
+                postOfficeEvent(OfficeEvent(now, id, it.name, EventKind.FAIL,
+                    "${it.name} offline — endpoint tidak terjangkau"))
+            }
+        }
+        lastInputs?.let { q ->
+            publishOffice(engine.reduce(q.agents, q.tasks, q.builds, q.projects, now))
         }
     }
 

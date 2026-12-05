@@ -79,6 +79,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -96,6 +97,7 @@ import com.nexus.studio.ui.NexusSectionHeader
 import com.nexus.studio.ui.NexusProgressBar
 import com.nexus.studio.ui.nexusStatus
 import com.nexus.studio.ui.modelLabel
+import com.nexus.studio.ui.launchApkInstall
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -242,7 +244,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
 
     // ---- furniture / room inspect sheet ----
     inspect?.let { t ->
-        InspectSheet(t, office, actors, messages,
+        InspectSheet(t, office, actors, messages, vm,
             reducedMotion = ovm.reducedMotion || !ovm.animations,
             onOpenAgent = { oa -> inspect = null; selected = oa },
             onRunReady = { vm.runReadyTasks() },
@@ -991,7 +993,7 @@ private fun roomPurpose(id: String?): String = when (id) {
 private fun InspectSheet(
     target: InspectTarget,
     office: OfficeState, actors: Map<Long, ActorState>,
-    messages: List<AgentMessage>, reducedMotion: Boolean,
+    messages: List<AgentMessage>, vm: NexusViewModel, reducedMotion: Boolean,
     onOpenAgent: (OfficeAgent) -> Unit,
     onRunReady: () -> Unit, onSummon: (String) -> Unit,
     onOpenRoute: (String) -> Unit, onToggleMotion: () -> Unit,
@@ -999,10 +1001,11 @@ private fun InspectSheet(
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss,
         containerColor = NexusColors.Surface) {
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)
+            .verticalScroll(rememberScrollState())) {
             when (target) {
                 is InspectTarget.Furniture -> FurnSheetBody(target.f, office, actors,
-                    messages, reducedMotion, onOpenAgent, onRunReady,
+                    messages, vm, reducedMotion, onOpenAgent, onRunReady,
                     onOpenRoute, onToggleMotion)
                 is InspectTarget.Room -> RoomSheetBody(target.room, office, actors,
                     onOpenAgent, onSummon)
@@ -1066,7 +1069,7 @@ private fun AgentPickRow(oa: OfficeAgent, onOpenAgent: (OfficeAgent) -> Unit) {
 @Composable
 private fun FurnSheetBody(
     f: OfficeMap.Furniture, office: OfficeState, actors: Map<Long, ActorState>,
-    messages: List<AgentMessage>, reducedMotion: Boolean,
+    messages: List<AgentMessage>, vm: NexusViewModel, reducedMotion: Boolean,
     onOpenAgent: (OfficeAgent) -> Unit, onRunReady: () -> Unit,
     onOpenRoute: (String) -> Unit, onToggleMotion: () -> Unit,
 ) {
@@ -1169,13 +1172,16 @@ private fun FurnSheetBody(
             com.nexus.studio.ui.NexusSecondaryButton("Buka Console",
                 { onOpenRoute("console") }, modifier = Modifier.fillMaxWidth())
         }
-        // ---- monitor: agent comms ----
+        // ---- monitor: CEO screen shows ready APKs; others show comms ----
         OfficeMap.FurnKind.SCREEN -> {
+            if (f.room == "exec") {
+                ApksPanel(office, vm)
+            } else {
             Spacer(Modifier.height(10.dp))
             SheetTag("COMMS TERAKHIR")
             messages.take(4).forEach { m ->
                 Spacer(Modifier.height(5.dp))
-                Text("${m.role.ifBlank { "agent" }} · ${m.content.take(90)}",
+                Text("${m.role.ifBlank { "agent" }} · ${commsText(m.content)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = NexusColors.TextSecondary)
             }
@@ -1185,6 +1191,7 @@ private fun FurnSheetBody(
             Spacer(Modifier.height(8.dp))
             com.nexus.studio.ui.NexusSecondaryButton("Buka Agents",
                 { onOpenRoute("agents") }, modifier = Modifier.fillMaxWidth())
+            }
         }
         // ---- locker: agent roster ----
         OfficeMap.FurnKind.LOCKER -> {
@@ -1199,9 +1206,9 @@ private fun FurnSheetBody(
         OfficeMap.FurnKind.WHITEBOARD -> {
             Spacer(Modifier.height(10.dp))
             SheetTag("LIVE ACTIVITY")
-            office.events.take(6).forEach { e ->
+            office.events.take(10).forEach { e ->
                 Spacer(Modifier.height(5.dp))
-                Text("${e.agentName}: ${e.text.take(80)}",
+                Text("${e.agentName}: ${e.text}",
                     style = MaterialTheme.typography.bodySmall,
                     color = NexusColors.TextSecondary)
             }
@@ -1259,6 +1266,56 @@ private fun FurnSheetBody(
                 onToggleMotion, modifier = Modifier.fillMaxWidth())
         }
         else -> { /* PLANT, RUG → flavor only */ }
+    }
+}
+
+/** Strip ===FILE:…===…===END=== payloads so comms show readable text. */
+private fun commsText(raw: String): String {
+    val t = Regex("""===FILE:[\s\S]*?===END===""").replace(raw, "[file]")
+    return t.replace(Regex("\\n{3,}"), "\n\n").trim()
+}
+
+/** CEO monitor: latest successful APK per project + download/install. */
+@Composable
+private fun ApksPanel(office: OfficeState, vm: NexusViewModel) {
+    val ctx = LocalContext.current
+    val busy by vm.busy.collectAsState()
+    // newest successful build per project
+    val apks = office.projects.mapNotNull { p ->
+        office.builds
+            .filter { it.projectId == p.id && it.conclusion == "success" }
+            .maxByOrNull { it.runNumber.takeIf { n -> n > 0 } ?: it.id }
+            ?.let { p to it }
+    }
+    Spacer(Modifier.height(10.dp))
+    SheetTag("APPS SIAP · ${apks.size}")
+    if (apks.isEmpty()) {
+        Text("Belum ada APK jadi — selesaikan task project dulu.",
+            style = MaterialTheme.typography.bodySmall,
+            color = NexusColors.TextSecondary)
+    }
+    apks.forEach { (p, b) ->
+        Spacer(Modifier.height(8.dp))
+        NexusCard {
+            Text(p.name, fontWeight = FontWeight.SemiBold,
+                color = NexusColors.TextPrimary)
+            Text("APK run #${b.runNumber} · ${b.apkFileName.ifBlank { "belum didownload" }}",
+                style = MaterialTheme.typography.bodySmall,
+                color = NexusColors.TextSecondary)
+            Spacer(Modifier.height(6.dp))
+            val downloaded = vm.apkFile(b) != null
+            if (downloaded) {
+                com.nexus.studio.ui.NexusPrimaryButton("Install APK",
+                    { vm.apkContentUri(b)?.let { launchApkInstall(ctx, it) } },
+                    modifier = Modifier.fillMaxWidth())
+            } else {
+                com.nexus.studio.ui.NexusPrimaryButton(
+                    if (busy == "download-apk") "Downloading…" else "Download APK",
+                    enabled = busy != "download-apk",
+                    onClick = { vm.downloadApk(b, p) { } },
+                    modifier = Modifier.fillMaxWidth())
+            }
+        }
     }
 }
 
@@ -1348,9 +1405,9 @@ private fun FeedPeekCard(
         }
         if (latest != null) {
             Spacer(Modifier.height(4.dp))
-            Text("${latest.agentName.ifBlank { "system" }}: ${latest.text.take(60)}",
+            Text("${latest.agentName.ifBlank { "system" }}: ${latest.text.take(90)}",
                 style = MaterialTheme.typography.bodySmall,
-                color = NexusColors.TextSecondary, maxLines = 2)
+                color = NexusColors.TextSecondary, maxLines = 3)
         } else {
             Spacer(Modifier.height(4.dp))
             Text("Belum ada aktivitas.", style = MaterialTheme.typography.bodySmall,
@@ -1400,7 +1457,7 @@ private fun OfficeSidePanel(
                         color = NexusColors.TextSecondary)
                     Text(if (e.agentName.isNotBlank()) "${e.agentName}: ${e.text}" else e.text,
                         style = MaterialTheme.typography.bodySmall,
-                        color = NexusColors.TextPrimary, maxLines = 2)
+                        color = NexusColors.TextPrimary)
                 }
             }
             Spacer(Modifier.height(6.dp))
@@ -1418,9 +1475,9 @@ private fun OfficeSidePanel(
                 Text("${agentNames[m.agentId] ?: "agent"} · ${m.role} · ${clockFmt.format(Date(m.timestamp))}",
                     style = MaterialTheme.typography.labelSmall,
                     color = NexusColors.Secondary)
-                Text(m.content.take(160),
+                Text(commsText(m.content),
                     style = MaterialTheme.typography.bodySmall,
-                    color = NexusColors.TextSecondary, maxLines = 3)
+                    color = NexusColors.TextSecondary)
             }
             Spacer(Modifier.height(6.dp))
         }

@@ -101,11 +101,14 @@ plugins {
     id("com.android.application") version "8.7.3" apply false
     kotlin("android") version "2.0.21" apply false
     kotlin("plugin.compose") version "2.0.21" apply false
+    id("com.google.devtools.ksp") version "2.0.21-1.0.28" apply false
 }
 """.trimIndent()
 
     private fun gradleProperties() = """
 org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+org.gradle.parallel=true
+org.gradle.caching=true
 android.useAndroidX=true
 kotlin.code.style=official
 android.nonTransitiveRClass=true
@@ -115,7 +118,7 @@ android.nonTransitiveRClass=true
 plugins {
     id("com.android.application")
     kotlin("android")
-${if (compose) "    kotlin(\"plugin.compose\")\n" else ""}
+${if (compose) "    kotlin(\"plugin.compose\")\n" else ""}    id("com.google.devtools.ksp")
 }
 
 android {
@@ -162,6 +165,15 @@ kotlin {
 }
 
 dependencies {
+    // Common stack every generated app gets: agents routinely emit Room,
+    // lifecycle and core-ktx code — keep the deps present so builds don't
+    // fail on unresolved references.
+    implementation("androidx.core:core-ktx:1.15.0")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    ksp("androidx.room:room-compiler:2.6.1")
 ${if (compose) """
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.ui:ui")
@@ -325,16 +337,30 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Cache Gradle + distribution
+        id: gradle-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            /opt/gradle-8.11.1
+          key: gradle-${'$'}{ runner.os }}-8.11.1-${'$'}{ hashFiles('**/*.gradle.kts', '**/gradle.properties') }}
+          restore-keys: gradle-${'$'}{ runner.os }}-8.11.1-
+
       - name: Install SDK packages
         run: |
           SDKM=$(find "${'$'}ANDROID_HOME/cmdline-tools" -name sdkmanager | head -1)
           yes | "${'$'}SDKM" "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle
+        if: steps.gradle-cache.outputs.cache-hit != 'true'
         run: |
           curl -sL https://services.gradle.org/distributions/gradle-8.11.1-bin.zip -o /tmp/gradle.zip
           unzip -q /tmp/gradle.zip -d /opt
-          echo "/opt/gradle-8.11.1/bin" >> "${'$'}GITHUB_PATH"
+
+      - name: Gradle on PATH
+        run: echo "/opt/gradle-8.11.1/bin" >> "${'$'}GITHUB_PATH"
 
       - name: Restore debug keystore
         run: |
