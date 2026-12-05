@@ -47,29 +47,29 @@ object OfficeMap {
     /** Zone bounds (bounding boxes — real shapes come from the ASCII map). */
     val rooms = listOf(
         Room("exec", "EXECUTIVE", 2, 1, 12, 11,
-            floor = 0xFF0D1B2E.toInt(), floorAlt = 0xFF12233A.toInt(), accent = 0xFF22D3EE.toInt()),
-        Room("dev", "DEV STUDIO", 19, 1, 15, 12,
-            floor = 0xFF0A1A22.toInt(), floorAlt = 0xFF0E2430.toInt(), accent = 0xFF22D3EE.toInt()),
-        Room("research", "RESEARCH", 39, 1, 15, 11,
-            floor = 0xFF141030.toInt(), floorAlt = 0xFF1C1844.toInt(), accent = 0xFFA78BFA.toInt()),
+            floor = 0xFF1B1737.toInt(), floorAlt = 0xFF241F4A.toInt(), accent = 0xFFFBBF24.toInt()),
+        Room("dev", "DEV STUDIO", 19, 1, 16, 12,
+            floor = 0xFF12262B.toInt(), floorAlt = 0xFF183440.toInt(), accent = 0xFFFB923C.toInt()),
+        Room("research", "RESEARCH", 38, 1, 16, 11,
+            floor = 0xFF2B1E33.toInt(), floorAlt = 0xFF38264A.toInt(), accent = 0xFFF0ABFC.toInt()),
         Room("lounge", "LOUNGE", 2, 13, 12, 14,
-            floor = 0xFF0E201C.toInt(), floorAlt = 0xFF143028.toInt(), accent = 0xFF34D399.toInt()),
-        Room("meeting", "MEETING", 2, 28, 12, 11,
-            floor = 0xFF0D1A33.toInt(), floorAlt = 0xFF12244A.toInt(), accent = 0xFF60A5FA.toInt()),
+            floor = 0xFF2E2019.toInt(), floorAlt = 0xFF3B2A1F.toInt(), accent = 0xFFFB923C.toInt()),
+        Room("meeting", "MEETING", 2, 28, 15, 10,
+            floor = 0xFF16301F.toInt(), floorAlt = 0xFF1E3D27.toInt(), accent = 0xFF4ADE80.toInt()),
         Room("plaza", "CENTRAL ATRIUM", 14, 13, 33, 16,
-            floor = 0xFF101528.toInt(), floorAlt = 0xFF161F3D.toInt(), accent = 0xFF818CF8.toInt()),
+            floor = 0xFF3B372F.toInt(), floorAlt = 0xFF474338.toInt(), accent = 0xFF7DD3FC.toInt()),
         Room("display", "PROJECT DISPLAY", 16, 27, 29, 2,
-            floor = 0xFF171226.toInt(), floorAlt = 0xFF1E1836.toInt(), accent = 0xFFE879F9.toInt()),
-        Room("eng", "ENGINEERING", 47, 13, 16, 17,
-            floor = 0xFF1E1220.toInt(), floorAlt = 0xFF2A1830.toInt(), accent = 0xFFF97316.toInt()),
+            floor = 0xFF2C1524.toInt(), floorAlt = 0xFF3A1B30.toInt(), accent = 0xFFF472B6.toInt()),
+        Room("eng", "ENGINEERING", 47, 13, 16, 18,
+            floor = 0xFF2A1B12.toInt(), floorAlt = 0xFF38220F.toInt(), accent = 0xFFFB923C.toInt()),
         Room("break", "BREAK ROOM", 15, 32, 12, 9,
-            floor = 0xFF1E1A12.toInt(), floorAlt = 0xFF282114.toInt(), accent = 0xFFFBBF24.toInt()),
-        Room("server", "SERVER ROOM", 46, 31, 9, 10,
-            floor = 0xFF0A0F18.toInt(), floorAlt = 0xFF0E1622.toInt(), accent = 0xFF22D3EE.toInt()),
-        Room("obs", "OBSERVATION", 56, 31, 7, 10,
-            floor = 0xFF101820.toInt(), floorAlt = 0xFF16222E.toInt(), accent = 0xFF38BDF8.toInt()),
+            floor = 0xFF3D2F1E.toInt(), floorAlt = 0xFF4A3A26.toInt(), accent = 0xFFFBBF24.toInt()),
+        Room("server", "SERVER ROOM", 46, 31, 10, 10,
+            floor = 0xFF171310.toInt(), floorAlt = 0xFF201A16.toInt(), accent = 0xFF22D3EE.toInt()),
+        Room("obs", "OBSERVATION", 57, 31, 6, 10,
+            floor = 0xFF10201F.toInt(), floorAlt = 0xFF172B29.toInt(), accent = 0xFF38BDF8.toInt()),
         Room("garden", "GARDEN COURT", 15, 31, 31, 12,
-            floor = 0xFF1E3320.toInt(), floorAlt = 0xFF27402A.toInt(), accent = 0xFF4ADE80.toInt()),
+            floor = 0xFF2F4A1C.toInt(), floorAlt = 0xFF3D5F27.toInt(), accent = 0xFF86EFAC.toInt()),
     )
     private val roomById = rooms.associateBy { it.id }
     fun room(id: String): Room? = roomById[id]
@@ -83,49 +83,49 @@ object OfficeMap {
 
     private val ascii = listOf(
         "",
-        "   ########## YYYYY ############# YYYYY ############# YYYYYYYYY",
-        "  #EEEEEEEEEE#YYYYY#VVVVVVVVVVVVV#YYYYY#RRRRRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEEEEE#YYYYY#VVVVVVVVVVVVV#YYYYY#RRRRRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEEEEE#YYYYY#VVVVVVVVVVVVV#YYYYY#RRRRRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEEEEE#YYYYY#VVVVVVVVVVVVV#YYYYY#RRRRRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEEEEEDYYYYY#VVVVVVVVVVVVV#YYYYYDRRRRRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEEEEE#YYYYYDVVVVVVVVVVVVV#YYYYY#RRRRRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEEEEE#YYYYY#VVVVVVVVVVVVV#YYYYY#RRRRRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEEEEE#YYYYY#VVVVVVVVVVVVV#YYYYY#RRRRRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEEEEE#YYYYY#VVVVVVVVVVVVV#YYYYY#RRRRRRRRRRRRR#YYYYYYYYY",
-        "   ####D##### YYYYY#VVVVVVVVVVVVV#YYYYY ######D###### YYYYYYYYY",
-        "  ................. ######D###### .............................",
-        "   ####D##### ................................. ######D#######",
-        "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
+        "    ######    YYYYY ##########    YYYYY    #########  YYYYYYYYY",
+        "   #EEEEE#    YYYYY#VVVVVVVVV#    YYYYY    #RRRRRRRR# YYYYYYYYY",
+        "  #EEEEEE#    YYYYY#VVVVVVVVV#    YYYY#####RRRRRRRRRR#YYYYYYYYY",
+        "  #EEEEEEE####YYYYY#VVVVVVVVV#    YYYY#RRRRRRRRRRRRRR#YYYYYYYYY",
+        "  #EEEEEEEEEE#YYYYY#VVVVVVVVVV#####YYY#RRRRRRRRRRRRRR#YYYYYYYYY",
+        "  #EEEEEEEEEEDYYYYY#VVVVVVVVVVVVVV#YYYDRRRRRRRRRRRRRR#YYYYYYYYY",
+        "  #EEEEEEEEEE#YYYYYDVVVVVVVVVVVVVV#YYY#RRRRRRRRRRRRRR#YYYYYYYYY",
+        "  #EEEEEEEEEE#YYYYY#VVVVVVVVVVVVVV#YYY#RRRRRRRRRRRRRR#YYYYYYYYY",
+        "  #EEEEEEEEEE#YYYYY#VVVVVVVVVVVVVV#YYY#RRRRRRRRRRRRRR#YYYYYYYYY",
+        "   #EEEEEEEE# YYYYY#VVVVVVVVVVVVVV#YYYY#RRRRRRRRRRRR# YYYYYYYYY",
+        "    ###D####  YYYYY#VVVVVVVVVVVVVV#YYYY #####D######  YYYYYYYYY",
+        "  ..................######D#######.............................",
+        "    ###D####  .................................  #####D######",
+        "   #AAAAAAAA# ................................. #GGGGGGGGGGGG#",
         "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
         "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
         "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
         "  #AAAAAAAAAAD.................................DGGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAAD.................................#GGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAA#.................................DGGGGGGGGGGGGGG#",
-        "   ########## .................................#GGGGGGGGGGGGGG#",
-        "              ..PPPPPPPPPPPPPPPPPPPPPPPPPPPPP..#GGGGGGGGGGGGGG#",
-        "   ########## ..PPPPPPPPPPPPPPPPPPPPPPPPPPPPP..#GGGGGGGGGGGGGG#",
-        "  #MMMMMMMMMM#................................. #########D####",
-        "  #MMMMMMMMMM#.................................................",
-        "  #MMMMMMMMMM#YYYYYYYYYYYYYYYY.YYYYYY.YYYYYYYY ###D### Y ##D##",
-        "  #MMMMMMMMMM#Y ####D##### YYY.YYYYYY.YYYYYYYY#SSSSSSS#Y#OOOOO#",
-        "  #MMMMMMMMMMDY#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYY#SSSSSSS#Y#OOOOO#",
-        "  #MMMMMMMMMM#Y#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYY#SSSSSSS#Y#OOOOO#",
-        "  #MMMMMMMMMM#Y#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYYDSSSSSSS#YDOOOOO#",
-        "  #MMMMMMMMMM#YDBBBBBBBBBBD..................Y#SSSSSSS#Y#OOOOO#",
-        "  #MMMMMMMMMM#Y#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYY#SSSSSSS#Y#OOOOO#",
-        "   ####D##### Y#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYY#SSSSSSS#Y#OOOOO#",
-        "  YYYYYYYYYYYYY#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYY#SSSSSSS#Y#OOOOO#",
-        "  YYYYYYYYYYYYY ########## YYY.YYYYYY.YYYYYYYY ####### Y #####",
+        "  #AAAAAAAAAA#.................................#GGGGGG#####GGG#",
+        "  #AAAAAAAAAA#.................................#GGGGG#     #GG#",
+        "  #AAAAAAAAAA#.................................#GGGGG#     #GG#",
+        "  #AAAAAAAAAA#.................................#GGGGG#     #GG#",
+        "  #AAAAAAAAAAD.................................#GGGGG#     #GG#",
+        "  #AAAAAAAAAA#.................................#GGGGG#     #GG#",
+        "   #AAAAAAAA# .................................DGGGGGG#####GGG#",
+        "    ########  ................................. #GGGGGGGGGGGG#",
+        "              ..PPPPPPPPPPPPPPPPPPPPPPPPPPPPP..  ###GGGGGGGG#",
+        "    ########  ..PPPPPPPPPPPPPPPPPPPPPPPPPPPPP..     #GGGGGGGG##",
+        "   #MMMMMMMM# ##....................................DGGGGGGGGG#",
+        "  #MMMMMMMMMM#M#....................................###########",
+        "  #MMMMMMMMMMMM#DYYYYYYYYYYYYY.YYYYYY.YYYYYYYYYYYY#D###YYYY##YY",
+        "  #MMMMMMMMMMM##Y###D####YYYYY.YYYYYY.YYYYYYYYYYYY#SSSS#YY#OO#Y",
+        "  #MMMMMMMMMMDYY#BBBBBBBB#YYYY.YYYYYY.YYYYYYYYYYYY#SSSS#YDOOOO#",
+        "  #MMMMMMMMMM#Y#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYY####SSSSS#Y#OOOO#",
+        "  #MMMMMMMMMM#Y#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYYDSSSSSSSS#Y#OOOO#",
+        "   #MMMMMMMM# YDBBBBBBBBBBD..................Y#SSSSSSSS#Y#OOOO#",
+        "    ######D#  Y#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYY#SSSSSSSS#Y#OOOO#",
+        "  YYYYYYYYYYYYY#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYY#SSSSSSSS#Y#OOOO#",
+        "  YYYYYYYYYYYYYY#BBBBBBBB#YYYY.YYYYYY.YYYYYYYY#SSSSSSSS#YY#OO#Y",
+        "  YYYYYYYYYYYYYYY########YYYYY.YYYYYY.YYYYYYYYY########YYYY##YY",
         "  YYYYYYYYYYYYYYYYYYYYYYYYYYYY.YYYYYY.YYYYYYYYYYYYYYYYYYYYYYYYY",
         "  YYYYYYYYYYYYYYYYYYYYYYYYYYYY.YYYYYY.YYYYYYYYYYYYYYYYYYYYYYYYY",
-        "",
+        ""
     )
 
     /** ASCII letter -> zone room id. '.' handled separately (atrium). */
@@ -221,8 +221,8 @@ object OfficeMap {
         furn(FurnKind.DESK, 5, 3, 4, 2, "exec", variant = 3)   // executive desk
         furn(FurnKind.CHAIR, 6, 5, 1, 1, "exec", blocking = false)
         deskSlots += DeskSlot("exec", 6, 5, 6, 4)
-        furn(FurnKind.HOLO, 9, 2, 2, 1, "exec", blocking = false)    // strategy holo
-        furn(FurnKind.SCREEN, 12, 3, 1, 3, "exec", blocking = false) // monitor wall E
+        furn(FurnKind.HOLO, 8, 2, 2, 1, "exec", blocking = false)    // strategy holo
+        furn(FurnKind.SCREEN, 12, 4, 1, 2, "exec", blocking = false) // monitor wall E
         furn(FurnKind.WHITEBOARD, 3, 2, 2, 1, "exec", blocking = false)
         furn(FurnKind.SOFA, 9, 9, 2, 1, "exec")
         furn(FurnKind.PLANT, 3, 10, 1, 1, "exec")
@@ -249,7 +249,7 @@ object OfficeMap {
         furn(FurnKind.SHELF, 51, 3, 2, 2, "research")
         furn(FurnKind.SHELF, 40, 8, 2, 1, "research")
         furn(FurnKind.SHELF, 51, 8, 2, 1, "research")
-        furn(FurnKind.SCREEN, 40, 2, 5, 1, "research", blocking = false)
+        furn(FurnKind.SCREEN, 43, 2, 4, 1, "research", blocking = false)
         furn(FurnKind.WHITEBOARD, 47, 2, 2, 1, "research", blocking = false)
         furn(FurnKind.PLANT, 40, 10, 1, 1, "research")
         furn(FurnKind.PLANT, 52, 10, 1, 1, "research")
@@ -266,7 +266,7 @@ object OfficeMap {
         furn(FurnKind.SHELF, 3, 15, 2, 1, "lounge")
         furn(FurnKind.WHITEBOARD, 10, 14, 2, 1, "lounge", blocking = false)
         furn(FurnKind.PLANT, 3, 24, 1, 1, "lounge")
-        furn(FurnKind.PLANT, 12, 15, 1, 1, "lounge")
+        furn(FurnKind.PLANT, 3, 25, 1, 1, "lounge")
         furn(FurnKind.VENDING, 3, 14, 1, 1, "lounge")
         furn(FurnKind.RUG, 5, 22, 5, 1, "lounge", blocking = false)
         furn(FurnKind.NEON, 4, 25, 8, 1, "lounge", blocking = false)
@@ -281,9 +281,10 @@ object OfficeMap {
         furn(FurnKind.SCREEN, 6, 29, 4, 1, "meeting", blocking = false)
         furn(FurnKind.RUG, 5, 31, 6, 3, "meeting", blocking = false)
         furn(FurnKind.WHITEBOARD, 11, 29, 1, 1, "meeting", blocking = false)
-        furn(FurnKind.PLANT, 3, 29, 1, 1, "meeting")
-        furn(FurnKind.PLANT, 12, 36, 1, 1, "meeting")
-        furn(FurnKind.NEON, 4, 37, 8, 1, "meeting", blocking = false)
+        furn(FurnKind.WHITEBOARD, 15, 30, 1, 2, "meeting", blocking = false)
+        furn(FurnKind.PLANT, 4, 29, 1, 1, "meeting")
+        furn(FurnKind.PLANT, 12, 35, 1, 1, "meeting")
+        furn(FurnKind.NEON, 4, 36, 8, 1, "meeting", blocking = false)
 
         // ---------- CENTRAL ATRIUM (open floor x14-46, y13-28) ----------
         furn(FurnKind.BOARD, 28, 15, 6, 1, "plaza")        // command board (north edge)
@@ -315,18 +316,19 @@ object OfficeMap {
 
         // ---------- ENGINEERING complex (interior x48-61, y14-28) ----------
         desk("eng", 50, 15, 2, 51, 16)
-        desk("eng", 55, 19, 2, 56, 20)
+        desk("eng", 58, 17, 2, 59, 18)
         desk("eng", 50, 24, 2, 51, 25)
-        furn(FurnKind.DESK, 56, 26, 3, 1, "eng")      // test bench
-        furn(FurnKind.CHAIR, 57, 27, 1, 1, "eng", blocking = false)
-        deskSlots += DeskSlot("eng", 57, 27, 57, 26)
+        desk("eng", 55, 28, 2, 56, 29)
+        furn(FurnKind.DESK, 56, 25, 3, 1, "eng")      // test bench
+        furn(FurnKind.CHAIR, 57, 26, 1, 1, "eng", blocking = false)
+        deskSlots += DeskSlot("eng", 57, 26, 57, 25)
         furn(FurnKind.SHELF, 48, 15, 1, 2, "eng")     // component rack
         furn(FurnKind.SERVER, 60, 15, 2, 2, "eng")    // test rig
         furn(FurnKind.SHELF, 60, 20, 1, 2, "eng")
         furn(FurnKind.WHITEBOARD, 48, 14, 2, 1, "eng", blocking = false)
         furn(FurnKind.SCREEN, 51, 14, 3, 1, "eng", blocking = false)
         furn(FurnKind.PLANT, 61, 28, 1, 1, "eng")
-        furn(FurnKind.NEON, 50, 28, 9, 1, "eng", blocking = false)
+        furn(FurnKind.NEON, 50, 26, 9, 1, "eng", blocking = false)
 
         // ---------- BREAK ROOM pavilion (interior x16-25, y33-39) ----------
         furn(FurnKind.SOFA, 18, 38, 3, 1, "break")
@@ -335,42 +337,42 @@ object OfficeMap {
         furn(FurnKind.TABLE, 21, 35, 2, 1, "break")
         furn(FurnKind.CHAIR, 21, 34, 1, 1, "break", blocking = false)
         furn(FurnKind.CHAIR, 22, 34, 1, 1, "break", blocking = false)
-        furn(FurnKind.PLANT, 16, 33, 1, 1, "break")
-        furn(FurnKind.PLANT, 25, 39, 1, 1, "break")
-        furn(FurnKind.VENDING, 16, 39, 1, 1, "break")
-        furn(FurnKind.VENDING, 25, 33, 1, 1, "break")
+        furn(FurnKind.PLANT, 17, 33, 1, 1, "break")
+        furn(FurnKind.PLANT, 24, 39, 1, 1, "break")
+        furn(FurnKind.VENDING, 25, 34, 1, 1, "break")
+        furn(FurnKind.VENDING, 17, 39, 1, 1, "break")
         furn(FurnKind.RUG, 18, 37, 5, 1, "break", blocking = false)
         furn(FurnKind.NEON, 17, 39, 7, 1, "break", blocking = false)
 
         // ---------- SERVER FACILITY (interior x47-53, y32-39) ----------
-        furn(FurnKind.SERVER, 48, 33, 2, 2, "server")
-        furn(FurnKind.SERVER, 51, 33, 2, 2, "server")
+        furn(FurnKind.SERVER, 50, 33, 2, 2, "server")
+        furn(FurnKind.SERVER, 52, 33, 2, 2, "server")
         furn(FurnKind.SERVER, 48, 36, 2, 2, "server")
-        furn(FurnKind.SCREEN, 47, 32, 3, 1, "server", blocking = false)
+        furn(FurnKind.SCREEN, 50, 32, 3, 1, "server", blocking = false)
         desk("server", 50, 37, 1, 51, 38)
         furn(FurnKind.NEON, 48, 39, 5, 1, "server", blocking = false)
 
         // ---------- OBSERVATION (interior x57-61, y32-39) ----------
-        furn(FurnKind.HOLO, 60, 33, 1, 1, "obs", blocking = false)
-        furn(FurnKind.SCREEN, 57, 32, 2, 1, "obs", blocking = false)
+        furn(FurnKind.HOLO, 61, 33, 1, 1, "obs", blocking = false)
+        furn(FurnKind.SCREEN, 58, 32, 2, 1, "obs", blocking = false)
         desk("obs", 58, 35, 2, 59, 36)
-        furn(FurnKind.SHELF, 57, 38, 2, 1, "obs")
-        furn(FurnKind.PLANT, 61, 32, 1, 1, "obs")
-        furn(FurnKind.PLANT, 61, 39, 1, 1, "obs")
+        furn(FurnKind.SHELF, 58, 38, 2, 1, "obs")
+        furn(FurnKind.PLANT, 60, 32, 1, 1, "obs")
+        furn(FurnKind.PLANT, 61, 38, 1, 1, "obs")
         furn(FurnKind.RUG, 58, 34, 3, 1, "obs", blocking = false)
-        furn(FurnKind.NEON, 58, 39, 3, 1, "obs", blocking = false)
+        furn(FurnKind.NEON, 58, 39, 2, 1, "obs", blocking = false)
 
         // ---------- GARDEN COURT (outdoor: lawns, paths, trees, benches) ----------
         furn(FurnKind.TREE, 28, 32, 2, 2, "garden")
         furn(FurnKind.TREE, 42, 32, 2, 2, "garden")
         furn(FurnKind.TREE, 16, 41, 2, 2, "garden")
-        furn(FurnKind.TREE, 36, 41, 2, 2, "garden")
+        furn(FurnKind.TREE, 34, 41, 2, 2, "garden")
         furn(FurnKind.TREE, 44, 33, 2, 2, "garden")
         // north courtyards between the wings
         furn(FurnKind.TREE, 15, 3, 2, 2, "garden")
         furn(FurnKind.TREE, 16, 8, 2, 2, "garden")
         furn(FurnKind.TREE, 35, 4, 2, 2, "garden")
-        furn(FurnKind.TREE, 34, 9, 2, 2, "garden")
+        furn(FurnKind.TREE, 35, 9, 2, 2, "garden")
         furn(FurnKind.TREE, 55, 3, 2, 2, "garden")
         furn(FurnKind.TREE, 60, 7, 2, 2, "garden")
         furn(FurnKind.FOUNTAIN, 57, 9, 2, 2, "garden")
@@ -484,7 +486,7 @@ object OfficeMap {
                 21 to 34, 22 to 34)
             "plaza" -> out += listOf(17 to 20, 18 to 20, 33 to 24, 35 to 24,
                 25 to 27, 35 to 27)
-            "obs" -> out += listOf(60 to 32)
+            "obs" -> out += listOf(61 to 34)
         }
         return out
     }
