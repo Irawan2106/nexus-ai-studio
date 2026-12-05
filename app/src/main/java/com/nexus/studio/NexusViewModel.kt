@@ -462,16 +462,35 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 val detail = gh.api.commitDetail(parts[0], parts[1], sha)
                 val files = detail.getAsJsonArray("files") ?: run { onResult(null); return@launch }
                 var patch: String? = null
+                var fileStatus = ""
+                var prevName: String? = null
+                var parentSha: String? = null
                 for (i in 0 until files.size()) {
                     val f = files.get(i).asJsonObject
                     val name = f.get("filename")?.takeIf { it.isJsonPrimitive }?.asString ?: continue
                     if (name == path || name.endsWith("/$path") || path.endsWith("/$name")) {
                         patch = f.get("patch")?.takeIf { it.isJsonPrimitive }?.asString
+                        fileStatus = f.get("status")?.takeIf { it.isJsonPrimitive }?.asString ?: ""
+                        prevName = f.get("previous_filename")
+                            ?.takeIf { it.isJsonPrimitive }?.asString
+                        val parents = detail.getAsJsonArray("parents")
+                        if (parents != null && parents.size() > 0) {
+                            parentSha = parents.get(0).asJsonObject
+                                .get("sha")?.takeIf { it.isJsonPrimitive }?.asString
+                        }
                         break
                     }
                 }
-                if (patch.isNullOrBlank()) { onResult(null); return@launch }
-                onResult(parseUnifiedDiff(patch))
+                if (!patch.isNullOrBlank()) {
+                    onResult(parseUnifiedDiff(patch))
+                    return@launch
+                }
+                // §5 fallback: no GitHub patch → fetch before/after contents
+                // and compute a local diff. Only when BOTH sides are reachable
+                // (added/deleted files legitimately have one empty side).
+                val local = localFileDiff(parts[0], parts[1], path, sha,
+                    parentSha, fileStatus, prevName)
+                onResult(local)
             } catch (e: Exception) {
                 onResult(null)
             }
@@ -507,11 +526,215 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         return out
     }
 
+    /**
+     * §5 diff fallback: fetch file contents at commit and parent, compute a
+     * local line diff. Returns null (= UNAVAILABLE) for binary files, missing
+     * refs, oversized files, or API errors — never fabricates.
+     */
+    private suspend fun localFileDiff(
+        owner: String, repo: String, path: String, sha: String,
+        parentSha: String?, fileStatus: String, prevName: String?,
+    ): List<com.nexus.studio.network.DiffLine>? {
+        suspend fun textAt(p: String, ref: String?): String? {
+            return try {
+                val el = gh.api.contents(owner, repo, p, ref)
+                val o = el.takeIf { it.isJsonObject }?.asJsonObject ?: return null
+                // directory listing or symlink/submodule → not a text file
+                if (o.has("content").not()) return null
+                val enc = o.get("encoding")?.takeIf { it.isJsonPrimitive }?.asString
+                if (enc != "base64") return null          // binary → unavailable
+                val b64 = o.get("content")?.takeIf { it.isJsonPrimitive }?.asString
+                    ?: return null
+                String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT))
+            } catch (e: Exception) { null }
+        }
+
+        val isAdded = fileStatus == "added"
+        val isRemoved = fileStatus == "removed"
+        // missing parent ref on a non-add → previous version unreachable
+        if (!isAdded && parentSha == null) return null
+        val oldPath = prevName ?: path
+        val oldText = if (isAdded) "" else textAt(oldPath, parentSha!!) ?: return null
+        val newText = if (isRemoved) "" else textAt(path, sha) ?: return null
+        if (oldText == newText) return null
+        return diffLinesLcs(oldText, newText)
+    }
+
+    /** LCS line diff → DiffLine list (source LOCALLY_COMPUTED_DIFF). Bounded. */
+    private fun diffLinesLcs(old: String, new: String): List<com.nexus.studio.network.DiffLine>? {
+        val a = old.lines(); val b = new.lines()
+        val n = a.size; val m = b.size
+        if (n + m > 1600 || n * m > 400_000) return null   // too large → unavailable
+        val dp = Array(n + 1) { IntArray(m + 1) }
+        for (i in n - 1 downTo 0) for (j in m - 1 downTo 0) {
+            dp[i][j] = if (a[i] == b[j]) dp[i + 1][j + 1] + 1
+                       else maxOf(dp[i + 1][j], dp[i][j + 1])
+        }
+        val out = mutableListOf<com.nexus.studio.network.DiffLine>()
+        var i = 0; var j = 0; var oldNo = 1; var newNo = 1
+        while (i < n && j < m) {
+            when {
+                a[i] == b[j] -> {
+                    out += com.nexus.studio.network.DiffLine(' ', oldNo++, newNo++,
+                        redactSecrets(a[i]), "LOCALLY_COMPUTED_DIFF"); i++; j++
+                }
+                dp[i + 1][j] >= dp[i][j + 1] -> {
+                    out += com.nexus.studio.network.DiffLine('-', oldNo++, 0,
+                        redactSecrets(a[i]), "LOCALLY_COMPUTED_DIFF"); i++
+                }
+                else -> {
+                    out += com.nexus.studio.network.DiffLine('+', 0, newNo++,
+                        redactSecrets(b[j]), "LOCALLY_COMPUTED_DIFF"); j++
+                }
+            }
+        }
+        while (i < n) {
+            out += com.nexus.studio.network.DiffLine('-', oldNo++, 0,
+                redactSecrets(a[i]), "LOCALLY_COMPUTED_DIFF"); i++
+        }
+        while (j < m) {
+            out += com.nexus.studio.network.DiffLine('+', 0, newNo++,
+                redactSecrets(b[j]), "LOCALLY_COMPUTED_DIFF"); j++
+        }
+        return out
+    }
+
     /** Display-side secret redaction — never show tokens/keys in any panel. */
     fun redactSecrets(s: String): String = s
         .replace(Regex("(?i)bearer\\s+[A-Za-z0-9._\\-]+"), "Bearer •••")
         .replace(Regex("(?i)(api[_-]?key|token|secret|password|authorization)([\"']?\\s*[:=]\\s*[\"']?)[^\\s\"',}]+"), "$1$2•••")
         .replace(Regex("ghp_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+|sk-[A-Za-z0-9]{10,}"), "•••")
+
+    // ================= EXECUTION BRIDGE (Slice 3.5) =================
+
+    private val execBridge = com.nexus.studio.network.ExecBridge(
+        { settings.execUrl.value }, { settings.execToken.value })
+
+    /**
+     * Request a command execution. NEVER runs immediately — the record is
+     * created as awaiting_approval and only [approveExecution] runs it.
+     * If the bridge isn't configured the record is stored as `unsupported`
+     * so the UI can show the real setup state instead of faking a terminal.
+     */
+    fun requestExecution(agentId: Long, projectId: Long, taskId: Long,
+                         commandId: Long, command: String, cwd: String = "") {
+        val cmd = command.trim()
+        if (cmd.isEmpty() || cmd.length > 4000) return
+        viewModelScope.launch {
+            val supported = settings.hasExecBridge
+            val id = db.executions().insertExecution(com.nexus.studio.data.AgentExecution(
+                agentId = agentId, projectId = projectId, taskId = taskId,
+                commandId = commandId, command = cmd.take(2000), cwd = cwd,
+                status = if (supported) "awaiting_approval" else "unsupported",
+                error = if (supported) "" else "ExecBridge belum dikonfigurasi (token di Settings)"))
+            ev(if (supported) "EXECUTION_APPROVAL_REQUIRED" else "EXECUTION_REQUESTED",
+                agentId = agentId, projectId = projectId, taskId = taskId,
+                commandId = id, status = if (supported) "awaiting_approval" else "unsupported",
+                desc = "exec#$id: ${cmd.take(160)}",
+                meta = """{"execId":$id}""")
+            if (supported) say("Execution #$id menunggu approval — buka Observer → Terminal")
+        }
+    }
+
+    /** User approved → run for real through the bridge. */
+    fun approveExecution(id: Long) {
+        viewModelScope.launch {
+            val rec = db.executions().byId(id) ?: return@launch
+            if (rec.status != "awaiting_approval") return@launch
+            val now = System.currentTimeMillis()
+            db.executions().updateExecution(id, "running", "", "", -1, "",
+                approvedAt = now, startedAt = now, endedAt = 0)
+            ev("EXECUTION_APPROVED", agentId = rec.agentId, projectId = rec.projectId,
+                taskId = rec.taskId, commandId = id, status = "running",
+                desc = "exec#$id approved", meta = """{"execId":$id}""")
+            ev("EXECUTION_STARTED", agentId = rec.agentId, projectId = rec.projectId,
+                taskId = rec.taskId, commandId = id, status = "running",
+                desc = rec.command.take(200), meta = """{"execId":$id,"cwd":"${rec.cwd}"}""")
+            runExecution(rec.copy(status = "running", approvedAt = now, startedAt = now))
+        }
+    }
+
+    fun rejectExecution(id: Long) {
+        viewModelScope.launch {
+            val rec = db.executions().byId(id) ?: return@launch
+            if (rec.status != "awaiting_approval") return@launch
+            db.executions().updateExecution(id, "cancelled", "", "", -1,
+                "ditolak oleh user", 0, 0, System.currentTimeMillis())
+            ev("EXECUTION_CANCELLED", agentId = rec.agentId, projectId = rec.projectId,
+                taskId = rec.taskId, commandId = id, status = "cancelled",
+                desc = "exec#$id rejected", meta = """{"execId":$id}""")
+        }
+    }
+
+    /** Cancel a queued/running execution — asks the bridge to kill the pgid. */
+    fun cancelExecution(id: Long) {
+        viewModelScope.launch {
+            val rec = db.executions().byId(id) ?: return@launch
+            if (rec.status !in listOf("awaiting_approval", "running")) return@launch
+            if (rec.status == "awaiting_approval") {
+                rejectExecution(id); return@launch
+            }
+            execBridge.cancel("nexus-$id")
+            // the in-flight HTTP call will also return "cancelled"; if the
+            // bridge is gone we still mark it locally so UI stays truthful
+            db.executions().updateExecution(id, "cancelled",
+                rec.stdout.take(4000), rec.stderr.take(4000), rec.exitCode,
+                "dibatalkan oleh user", rec.approvedAt, rec.startedAt,
+                System.currentTimeMillis())
+            ev("EXECUTION_CANCELLED", agentId = rec.agentId, projectId = rec.projectId,
+                taskId = rec.taskId, commandId = id, status = "cancelled",
+                desc = "exec#$id cancelled", meta = """{"execId":$id}""")
+        }
+    }
+
+    private suspend fun runExecution(rec: com.nexus.studio.data.AgentExecution) {
+        val id = rec.id
+        try {
+            val r = execBridge.exec(rec.command, rec.cwd, 60, "nexus-$id")
+            val out = r.stdout.take(8000); val err = r.stderr.take(8000)
+            db.executions().updateExecution(id, r.status, out, err, r.exitCode, "",
+                rec.approvedAt, rec.startedAt, System.currentTimeMillis())
+            ev("EXECUTION_OUTPUT", agentId = rec.agentId, projectId = rec.projectId,
+                taskId = rec.taskId, commandId = id, status = r.status,
+                desc = "exit=${r.exitCode} ${formatElapsed(r.durationMs)}" +
+                    (if (r.stdoutTruncated || r.stderrTruncated) " (output dipotong)" else ""),
+                meta = """{"execId":$id,"exitCode":${r.exitCode},"durationMs":${r.durationMs}}""")
+            ev(when (r.status) {
+                "completed" -> "EXECUTION_COMPLETED"
+                "timeout" -> "EXECUTION_TIMEOUT"
+                "cancelled" -> "EXECUTION_CANCELLED"
+                else -> "EXECUTION_FAILED"
+            }, agentId = rec.agentId, projectId = rec.projectId, taskId = rec.taskId,
+                commandId = id, status = r.status,
+                desc = "exec#$id ${r.status} exit=${r.exitCode}",
+                meta = """{"execId":$id,"exitCode":${r.exitCode}}""")
+        } catch (e: Exception) {
+            db.executions().updateExecution(id, "failed", "", "",
+                -1, redactSecrets(e.message ?: "exec failed").take(500),
+                rec.approvedAt, rec.startedAt, System.currentTimeMillis())
+            ev("EXECUTION_FAILED", agentId = rec.agentId, projectId = rec.projectId,
+                taskId = rec.taskId, commandId = id, status = "failed",
+                desc = "exec#$id ${redactSecrets(e.message ?: "error").take(150)}",
+                meta = """{"execId":$id}""")
+        }
+    }
+
+    /** Agent `===EXEC: cmd===` requests → awaiting_approval records (never auto-run). */
+    private fun parseExecRequests(text: String): List<String> {
+        val out = mutableListOf<String>()
+        val re = Regex("""===EXEC:\s*(.+?)\s*===""")
+        for (m in re.findAll(text)) {
+            val cmd = m.groupValues[1].trim()
+            // hard block on obviously destructive patterns — approval UI is
+            // the second gate, this is the first
+            if (cmd.isNotEmpty() && cmd.length <= 2000 &&
+                !cmd.matches(Regex("(?i).*(rm\\s+-rf\\s+/|mkfs|dd\\s+if=|:(){:|:&};:).*"))) {
+                out += cmd
+            }
+            if (out.size >= 3) break
+        }
+        return out
+    }
 
     fun fetchLogs(build: BuildRecord, project: NexusProject, onLogs: (String) -> Unit) =
         viewModelScope.launch {
@@ -924,6 +1147,11 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 append("\n\nRespond with the implementation or concrete code changes. Be concise.")
             }
+            if (settings.hasExecBridge) {
+                append("\n\nIf a shell command is genuinely required, emit " +
+                    "===EXEC: command=== on its own line (max 3). Commands always " +
+                    "require explicit user approval — never emit destructive commands.")
+            }
         }
         // Live progress: stream the reply and map real received chars onto
         // 12–78%; the file-commit phase below adds the real per-file count.
@@ -956,6 +1184,11 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 listOf("system" to sysPrompt, "user" to task.title))
         } finally {
             progressJob.cancel()
+        }
+
+        // ===EXEC: requests → awaiting_approval records. Never auto-run.
+        parseExecRequests(reply).forEach { cmd ->
+            requestExecution(agent.id, task.projectId, task.id, commandId = 0, command = cmd)
         }
 
         // Parse ===FILE: path=== blocks and commit them to the project repo.
@@ -1483,7 +1716,7 @@ object NexusDatabaseHolder {
     fun get(app: Application): NexusDatabase =
         instance ?: synchronized(this) {
             instance ?: androidx.room.Room.databaseBuilder(app, NexusDatabase::class.java, "nexus.db")
-                .addMigrations(NexusDatabase.MIGRATION_1_2, NexusDatabase.MIGRATION_2_3, NexusDatabase.MIGRATION_3_4)
+                .addMigrations(NexusDatabase.MIGRATION_1_2, NexusDatabase.MIGRATION_2_3, NexusDatabase.MIGRATION_3_4, NexusDatabase.MIGRATION_4_5)
                 .build().also { instance = it }
         }
 }

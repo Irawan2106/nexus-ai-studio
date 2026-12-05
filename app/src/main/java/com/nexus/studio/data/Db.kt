@@ -115,6 +115,36 @@ data class AgentEvent(
     val createdAt: Long = System.currentTimeMillis(),
 )
 
+/**
+ * A real command execution requested through the NEXUS Execution Bridge
+ * (Slice 3.5). Records are created only by explicit request (manual or
+ * agent ===EXEC=== block) and always pass through AWAITING_APPROVAL before
+ * running — nothing executes silently. stdout/stderr are stored bounded.
+ */
+@Entity(tableName = "agent_executions")
+data class AgentExecution(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** Bridge-side execution id (also used for mid-flight cancel). */
+    val execId: String = "",
+    val agentId: Long = 0,
+    val projectId: Long = 0,
+    val taskId: Long = 0,
+    /** office_commands id when the request came from the Office pipeline. */
+    val commandId: Long = 0,
+    val command: String,
+    val cwd: String = "",
+    /** queued|awaiting_approval|running|completed|failed|cancelled|timeout|unsupported */
+    val status: String = "awaiting_approval",
+    val stdout: String = "",
+    val stderr: String = "",
+    val exitCode: Int = -1,
+    val error: String = "",
+    val requestedAt: Long = System.currentTimeMillis(),
+    val approvedAt: Long = 0,
+    val startedAt: Long = 0,
+    val endedAt: Long = 0,
+)
+
 @Entity(tableName = "builds")
 data class BuildRecord(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -208,6 +238,20 @@ interface EventDao {
 }
 
 @Dao
+interface ExecutionDao {
+    @Insert suspend fun insertExecution(e: AgentExecution): Long
+    @Query("UPDATE agent_executions SET status=:status, stdout=:stdout, stderr=:stderr, exitCode=:exitCode, error=:error, approvedAt=:approvedAt, startedAt=:startedAt, endedAt=:endedAt WHERE id=:id")
+    suspend fun updateExecution(id: Long, status: String, stdout: String, stderr: String,
+                                exitCode: Int, error: String, approvedAt: Long,
+                                startedAt: Long, endedAt: Long)
+    @Query("SELECT * FROM agent_executions ORDER BY requestedAt DESC, id DESC LIMIT :limit")
+    fun executions(limit: Int = 100): Flow<List<AgentExecution>>
+    @Query("SELECT * FROM agent_executions WHERE status='awaiting_approval' ORDER BY requestedAt ASC")
+    suspend fun awaitingApproval(): List<AgentExecution>
+    @Query("SELECT * FROM agent_executions WHERE id=:id") suspend fun byId(id: Long): AgentExecution?
+}
+
+@Dao
 interface BuildDao {
     @Insert suspend fun insertBuild(b: BuildRecord): Long
     @Query("UPDATE builds SET runId=:runId, runNumber=:runNumber, status=:status, conclusion=:conclusion, htmlUrl=:htmlUrl, updatedAt=:updatedAt WHERE id=:id")
@@ -221,8 +265,8 @@ interface BuildDao {
 }
 
 @Database(
-    entities = [AgentProfile::class, AgentMessage::class, AgentTask::class, NexusProject::class, OfficeCommand::class, AgentEvent::class, BuildRecord::class],
-    version = 4,
+    entities = [AgentProfile::class, AgentMessage::class, AgentTask::class, NexusProject::class, OfficeCommand::class, AgentEvent::class, BuildRecord::class, AgentExecution::class],
+    version = 5,
     exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {
@@ -273,11 +317,36 @@ abstract class NexusDatabase : RoomDatabase() {
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_events_taskId ON agent_events(taskId)")
             }
         }
+        val MIGRATION_4_5 = object : androidx.room.migration.Migration(4, 5) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("""CREATE TABLE IF NOT EXISTS agent_executions (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    execId TEXT NOT NULL DEFAULT '',
+                    agentId INTEGER NOT NULL DEFAULT 0,
+                    projectId INTEGER NOT NULL DEFAULT 0,
+                    taskId INTEGER NOT NULL DEFAULT 0,
+                    commandId INTEGER NOT NULL DEFAULT 0,
+                    command TEXT NOT NULL,
+                    cwd TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL DEFAULT 'awaiting_approval',
+                    stdout TEXT NOT NULL DEFAULT '',
+                    stderr TEXT NOT NULL DEFAULT '',
+                    exitCode INTEGER NOT NULL DEFAULT -1,
+                    error TEXT NOT NULL DEFAULT '',
+                    requestedAt INTEGER NOT NULL,
+                    approvedAt INTEGER NOT NULL DEFAULT 0,
+                    startedAt INTEGER NOT NULL DEFAULT 0,
+                    endedAt INTEGER NOT NULL DEFAULT 0)""")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_executions_status ON agent_executions(status)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_executions_agentId ON agent_executions(agentId)")
+            }
+        }
     }
     abstract fun agents(): AgentDao
     abstract fun tasks(): TaskDao
     abstract fun projects(): ProjectDao
     abstract fun commands(): CommandDao
     abstract fun events(): EventDao
+    abstract fun executions(): ExecutionDao
     abstract fun builds(): BuildDao
 }

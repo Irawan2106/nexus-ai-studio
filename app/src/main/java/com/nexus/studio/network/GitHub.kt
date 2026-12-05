@@ -99,6 +99,7 @@ interface GitHubApi {
         @Path("owner") owner: String,
         @Path("repo") repo: String,
         @Path("path") path: String,
+        @Query("ref") ref: String? = null,
     ): com.google.gson.JsonElement
 
     @GET("repos/{owner}/{repo}/git/ref/{ref}")
@@ -138,6 +139,8 @@ data class DiffLine(
     val oldNo: Int,      // 0 = none
     val newNo: Int,
     val text: String,
+    /** GITHUB_PATCH | LOCALLY_COMPUTED_DIFF — every diff declares its source. */
+    val source: String = "GITHUB_PATCH",
 )
 
 class GitHubClient(private val tokenProvider: () -> String) {

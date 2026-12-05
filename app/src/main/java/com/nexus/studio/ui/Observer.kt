@@ -46,7 +46,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nexus.studio.NexusViewModel
 import com.nexus.studio.core.designsystem.NexusColors
+import com.nexus.studio.capability.CapState
+import com.nexus.studio.capability.capabilitiesFor
 import com.nexus.studio.data.AgentEvent
+import com.nexus.studio.data.AgentExecution
 import com.nexus.studio.data.AgentProfile
 import com.nexus.studio.data.AgentTask
 import com.nexus.studio.data.BuildRecord
@@ -71,8 +74,11 @@ private fun connStatus(a: AgentProfile): Pair<String, Color> =
  *  otherwise the latest agent-scoped event, otherwise agent.status field. */
 private fun activityStatus(
     a: AgentProfile, activeTask: AgentTask?, latestEvent: AgentEvent?,
+    runningExec: AgentExecution? = null,
 ): Pair<String, Color> {
     if (!a.enabled) return "OFFLINE" to NexusColors.TextSecondary
+    if (runningExec != null && runningExec.status == "running")
+        return "EXECUTING_COMMAND" to NexusColors.Warning
     if (activeTask != null) {
         return when (activeTask.status) {
             "running" -> {
@@ -83,7 +89,7 @@ private fun activityStatus(
                 }
             }
             "waiting" -> "WAITING" to NexusColors.Secondary
-            "assigned" -> "WAITING" to NexusColors.Secondary
+            "assigned" -> "RECEIVING_TASK" to NexusColors.Secondary
             "reviewing" -> "REVIEWING" to NexusColors.Primary
             else -> "WAITING" to NexusColors.Secondary
         }
@@ -92,13 +98,13 @@ private fun activityStatus(
         val fresh = System.currentTimeMillis() - e.createdAt < 10 * 60_000L
         if (fresh) {
             val (label, color) = when (e.eventType) {
-                "FILE_COMMITTED" -> "CODING" to NexusColors.Warning
-                "AGENT_MESSAGE" -> "COMMUNICATING" to NexusColors.Secondary
+                "FILE_COMMITTED" -> "PROCESSING_FILES" to NexusColors.Warning
+                "AGENT_MESSAGE" -> "WORKING" to NexusColors.Warning
                 "TASK_PROGRESS" -> "WORKING" to NexusColors.Warning
                 "TASK_STARTED" -> "WORKING" to NexusColors.Warning
                 "TASK_COMPLETED" -> "COMPLETED" to NexusColors.Success
                 "TASK_FAILED" -> "FAILED" to NexusColors.Error
-                "TASK_CANCELLED" -> "IDLE" to NexusColors.TextSecondary
+                "TASK_CANCELLED" -> "WAITING" to NexusColors.TextSecondary
                 else -> null
             } ?: return@let
             return label to color
@@ -107,8 +113,8 @@ private fun activityStatus(
     return when (a.status) {
         "working" -> "WORKING" to NexusColors.Warning
         "failed" -> "FAILED" to NexusColors.Error
-        "done" -> "IDLE" to NexusColors.Success
-        else -> "IDLE" to NexusColors.TextSecondary
+        "done" -> "WAITING" to NexusColors.Success
+        else -> "WAITING" to NexusColors.TextSecondary
     }
 }
 
@@ -141,6 +147,15 @@ private fun evMeta(e: AgentEvent): EvMeta {
         t == "PLAN_PROPOSED" -> EvMeta("📋", NexusColors.Secondary, "opsi rencana")
         t == "PLAN_CHOSEN" -> EvMeta("✅", NexusColors.Success, "rencana dipilih")
         t == "COMMAND_STATUS" -> EvMeta("⌘", NexusColors.TextSecondary, "status cmd")
+        t.startsWith("EXECUTION_REQUESTED") || t.startsWith("EXECUTION_APPROVAL") ->
+            EvMeta("⚡", NexusColors.Warning, "exec minta approval")
+        t == "EXECUTION_APPROVED" -> EvMeta("✓", NexusColors.Primary, "exec disetujui")
+        t == "EXECUTION_STARTED" -> EvMeta("▶", NexusColors.Warning, "exec jalan")
+        t == "EXECUTION_OUTPUT" -> EvMeta("⌨", NexusColors.TextSecondary, "output exec")
+        t == "EXECUTION_COMPLETED" -> EvMeta("✓", NexusColors.Success, "exec selesai")
+        t == "EXECUTION_FAILED" -> EvMeta("✗", NexusColors.Error, "exec gagal")
+        t == "EXECUTION_CANCELLED" -> EvMeta("⊘", NexusColors.TextSecondary, "exec dibatalkan")
+        t == "EXECUTION_TIMEOUT" -> EvMeta("⏱", NexusColors.Error, "exec timeout")
         else -> EvMeta("•", NexusColors.TextSecondary, t)
     }
 }
@@ -154,6 +169,7 @@ fun ObserverScreen(vm: NexusViewModel) {
     val projects by vm.db.projects().projects().collectAsState(initial = emptyList())
     val builds by vm.db.builds().recent().collectAsState(initial = emptyList())
     val events by vm.db.events().recentEvents(300).collectAsState(initial = emptyList())
+    val executions by vm.db.executions().executions(100).collectAsState(initial = emptyList())
 
     var tab by remember { mutableStateOf(0) }
     var agentFilter by remember { mutableStateOf(0L) }
@@ -162,6 +178,8 @@ fun ObserverScreen(vm: NexusViewModel) {
 
     val runningByAgent = tasks.filter { it.status == "running" }.groupBy { it.agentId }
     val latestByAgent = events.filter { it.agentId > 0 }
+        .groupBy { it.agentId }.mapValues { it.value.first() }
+    val runningExecByAgent = executions.filter { it.status == "running" }
         .groupBy { it.agentId }.mapValues { it.value.first() }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
@@ -195,10 +213,10 @@ fun ObserverScreen(vm: NexusViewModel) {
 
         when (tab) {
             0 -> OverviewTab(agents, tasks, projects, builds, events,
-                runningByAgent, latestByAgent, vm,
+                runningByAgent, latestByAgent, runningExecByAgent, vm,
                 onAgentClick = { detailAgent = it })
             1 -> AgentsTab(agents, tasks, projects, events,
-                runningByAgent, latestByAgent,
+                runningByAgent, latestByAgent, runningExecByAgent,
                 onAgentClick = { detailAgent = it },
                 onShowActivity = { agentFilter = it.id; tab = 2 },
                 onShowFiles = { agentFilter = it.id; tab = 3 })
@@ -210,7 +228,7 @@ fun ObserverScreen(vm: NexusViewModel) {
                 agentFilter, projectFilter,
                 onAgentFilter = { agentFilter = it },
                 onProjectFilter = { projectFilter = it })
-            4 -> TerminalTab(vm, agents, projects, events)
+            4 -> TerminalTab(vm, agents, projects, events, executions)
             5 -> BuildsTab(vm, projects, builds, events, projectFilter,
                 onProjectFilter = { projectFilter = it })
             else -> HistoryTab(agents, tasks, projects)
@@ -220,6 +238,7 @@ fun ObserverScreen(vm: NexusViewModel) {
     detailAgent?.let { a ->
         AgentDetailDialog(vm, a, tasks, projects, events,
             runningByAgent[a.id]?.firstOrNull(), latestByAgent[a.id],
+            runningExecByAgent[a.id],
             onDismiss = { detailAgent = null },
             onShowActivity = { agentFilter = a.id; detailAgent = null; tab = 2 },
             onShowFiles = { agentFilter = a.id; detailAgent = null; tab = 3 })
@@ -235,6 +254,7 @@ private fun OverviewTab(
     events: List<AgentEvent>,
     runningByAgent: Map<Long, List<AgentTask>>,
     latestByAgent: Map<Long, AgentEvent>,
+    runningExecByAgent: Map<Long, AgentExecution>,
     vm: NexusViewModel,
     onAgentClick: (AgentProfile) -> Unit,
 ) {
@@ -254,7 +274,8 @@ private fun OverviewTab(
                 agents.forEach { a ->
                     val active = runningByAgent[a.id]?.firstOrNull()
                     val (conn, connC) = connStatus(a)
-                    val (act, actC) = activityStatus(a, active, latestByAgent[a.id])
+                    val (act, actC) = activityStatus(a, active, latestByAgent[a.id],
+                        runningExecByAgent[a.id])
                     val last = latestByAgent[a.id]?.createdAt
                     Column(
                         Modifier
@@ -352,6 +373,7 @@ private fun AgentsTab(
     events: List<AgentEvent>,
     runningByAgent: Map<Long, List<AgentTask>>,
     latestByAgent: Map<Long, AgentEvent>,
+    runningExecByAgent: Map<Long, AgentExecution>,
     onAgentClick: (AgentProfile) -> Unit,
     onShowActivity: (AgentProfile) -> Unit,
     onShowFiles: (AgentProfile) -> Unit,
@@ -362,7 +384,8 @@ private fun AgentsTab(
             val a = agents[i]
             val active = runningByAgent[a.id]?.firstOrNull()
             val (conn, connC) = connStatus(a)
-            val (act, actC) = activityStatus(a, active, latestByAgent[a.id])
+            val (act, actC) = activityStatus(a, active, latestByAgent[a.id],
+                runningExecByAgent[a.id])
             val last = latestByAgent[a.id]?.createdAt
             NexusCard {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -411,11 +434,12 @@ private fun AgentDetailDialog(
     vm: NexusViewModel, a: AgentProfile, tasks: List<AgentTask>,
     projects: List<NexusProject>, events: List<AgentEvent>,
     activeTask: AgentTask?, latestEvent: AgentEvent?,
+    runningExec: AgentExecution?,
     onDismiss: () -> Unit,
     onShowActivity: () -> Unit, onShowFiles: () -> Unit,
 ) {
     val (conn, connC) = connStatus(a)
-    val (act, actC) = activityStatus(a, activeTask, latestEvent)
+    val (act, actC) = activityStatus(a, activeTask, latestEvent, runningExec)
     val agentTasks = tasks.filter { it.agentId == a.id }
         .sortedByDescending { it.createdAt }
     val agentEvents = events.filter { it.agentId == a.id }.take(10)
@@ -478,6 +502,22 @@ private fun AgentDetailDialog(
                 }
                 if (agentTasks.isEmpty()) Text("Belum ada task.",
                     fontSize = 11.sp, color = NexusColors.TextSecondary)
+
+                // capabilities (Slice 3.5 §1)
+                Spacer(Modifier.height(10.dp))
+                Text("CAPABILITIES", fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                    color = NexusColors.TextSecondary)
+                capabilitiesFor(a, vm.settings.hasGithubToken, vm.settings.hasExecBridge)
+                    .forEach { c ->
+                        val cColor = when (c.state) {
+                            CapState.SUPPORTED -> NexusColors.Success
+                            CapState.PARTIAL -> NexusColors.Warning
+                            CapState.UNSUPPORTED -> NexusColors.Error
+                            CapState.UNKNOWN -> NexusColors.TextSecondary
+                        }
+                        Text("${c.name}: ${c.state} — ${c.source.take(60)}",
+                            fontSize = 10.sp, color = cColor)
+                    }
 
                 // E. Actions
                 Spacer(Modifier.height(10.dp))
@@ -826,11 +866,16 @@ private fun FileInspectorDialog(
                                             color = NexusColors.TextSecondary)
                                     }
                                     diff == null -> Text(
-                                        "Detail perubahan belum tersedia untuk commit ini " +
-                                            "(file binary, terlalu besar, atau patch tidak " +
-                                            "dikirim GitHub).",
+                                        "Detail perubahan belum tersedia (UNAVAILABLE): " +
+                                            "binary, terlalu besar, versi lama tidak ada, " +
+                                            "atau GitHub tidak mengirim patch.",
                                         fontSize = 11.sp, color = NexusColors.Warning)
-                                    else -> DiffView(diff!!)
+                                    else -> {
+                                        val src = diff!!.firstOrNull()?.source ?: "GITHUB_PATCH"
+                                        Text("Sumber diff: $src",
+                                            fontSize = 9.sp, color = NexusColors.TextSecondary)
+                                        DiffView(diff!!)
+                                    }
                                 }
                             }
                         }
@@ -886,61 +931,217 @@ private fun DiffView(lines: List<DiffLine>) {
     }
 }
 
-// ---------- Terminal Observer (spec §4) — honest ----------
+// ---------- Terminal / Execution Observer (Slice 3.5 §3) ----------
 
 @Composable
 private fun TerminalTab(
     vm: NexusViewModel, agents: List<AgentProfile>,
     projects: List<NexusProject>, events: List<AgentEvent>,
+    executions: List<AgentExecution>,
 ) {
-    val cmdEvents = events.filter { it.commandId > 0 ||
-        it.eventType.startsWith("COMMAND") || it.eventType.startsWith("MEETING") ||
-        it.eventType.startsWith("PLAN_") }.take(30)
+    var cmd by remember { mutableStateOf("") }
+    var projectId by remember { mutableStateOf(0L) }
+    var detail by remember { mutableStateOf<AgentExecution?>(null) }
+    val agentName = { id: Long -> agents.firstOrNull { it.id == id }?.name ?: "user" }
+    val projectName = { id: Long -> projects.firstOrNull { it.id == id }?.name.orEmpty() }
+    val bridgeOn = vm.settings.hasExecBridge
+
     LazyColumn(Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 16.dp)) {
+
+        // manual runner — user-typed commands are the authorized path
         item {
-            NexusCard(accent = NexusColors.Warning) {
-                NexusSectionHeader("Terminal Observer")
-                Spacer(Modifier.height(8.dp))
-                Text("NOT SUPPORTED — agent shell", fontWeight = FontWeight.Bold,
-                    color = NexusColors.Warning, fontFamily = FontFamily.Monospace)
+            NexusCard {
+                NexusSectionHeader("Jalankan command")
                 Spacer(Modifier.height(6.dp))
-                Text(
-                    "Agent berjalan lewat API chat completion — mereka mengembalikan " +
-                        "teks dan blok ===FILE===, bukan mengeksekusi command shell. " +
-                        "Tidak ada proses terminal nyata (stdout/stderr/exit code) untuk " +
-                        "diamati, jadi bagian itu ditampilkan apa adanya, bukan dipalsukan.\n\n" +
-                        "Di bawah: event pipeline perintah Office yang BENERAN tercatat " +
-                        "(bukan shell command agent).",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = NexusColors.TextSecondary)
+                OutlinedTextField(cmd, { cmd = it }, modifier = Modifier.fillMaxWidth(),
+                    placeholder = { Text("cth: ls -la, git status, ./gradlew test",
+                        color = NexusColors.TextSecondary) },
+                    singleLine = true)
+                if (projects.isNotEmpty()) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChipSmall2(projectId == 0L, "workspace") { projectId = 0L }
+                        projects.take(4).forEach { p ->
+                            FilterChipSmall2(projectId == p.id, p.name) { projectId = p.id }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+                NexusPrimaryButton(
+                    if (bridgeOn) "Request execution" else "Bridge OFF — set token di Settings",
+                    {
+                        vm.requestExecution(agentId = 0, projectId = projectId,
+                            taskId = 0, commandId = 0, command = cmd)
+                        cmd = ""
+                    },
+                    enabled = cmd.isNotBlank() && bridgeOn,
+                    modifier = Modifier.fillMaxWidth())
+                if (!bridgeOn) {
+                    Spacer(Modifier.height(4.dp))
+                    Text("ExecBridge nonaktif — tambahkan token di Settings untuk " +
+                        "eksekusi nyata lewat agent-bridge /v1/exec.",
+                        fontSize = 10.sp, color = NexusColors.Warning)
+                }
             }
         }
+
         item {
-            Text("PIPELINE PERINTAH OFFICE (bukan shell agent)",
-                fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+            Text("EXECUTIONS", fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
                 color = NexusColors.TextSecondary)
         }
-        items(cmdEvents.size) { i ->
-            val e = cmdEvents[i]
-            val m = evMeta(e)
-            NexusCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(m.icon, fontSize = 13.sp, color = m.color)
-                    Spacer(Modifier.width(8.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(vm.redactSecrets(e.description.ifBlank { e.eventType }),
-                            fontSize = 12.sp, color = NexusColors.TextPrimary, maxLines = 2)
-                        Text("cmd#${e.commandId} · ${obsDateTime.format(Date(e.createdAt))}",
-                            fontSize = 10.sp, color = NexusColors.TextSecondary)
+
+        if (executions.isEmpty()) {
+            item { NexusEmptyState("Belum ada execution. Agent ===EXEC=== atau ketik command di atas.") }
+        }
+        items(executions.size) { i ->
+            val e = executions[i]
+            ExecCard(e, agentName(e.agentId), projectName(e.projectId), vm) { detail = e }
+        }
+
+        // office command pipeline events (bukan shell — transparan)
+        val cmdEvents = events.filter { it.commandId > 0 ||
+            it.eventType.startsWith("COMMAND") || it.eventType.startsWith("MEETING") ||
+            it.eventType.startsWith("PLAN_") }.take(15)
+        if (cmdEvents.isNotEmpty()) {
+            item {
+                Text("PIPELINE PERINTAH OFFICE (bukan shell agent)",
+                    fontSize = 11.sp, fontWeight = FontWeight.SemiBold,
+                    color = NexusColors.TextSecondary)
+            }
+            items(cmdEvents.size) { i ->
+                val e = cmdEvents[i]
+                val m = evMeta(e)
+                NexusCard {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(m.icon, fontSize = 13.sp, color = m.color)
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(vm.redactSecrets(e.description.ifBlank { e.eventType }),
+                                fontSize = 12.sp, color = NexusColors.TextPrimary, maxLines = 2)
+                            Text("cmd#${e.commandId} · ${obsDateTime.format(Date(e.createdAt))}",
+                                fontSize = 10.sp, color = NexusColors.TextSecondary)
+                        }
                     }
                 }
             }
         }
-        if (cmdEvents.isEmpty()) item {
-            NexusEmptyState("Belum ada event perintah.")
+    }
+
+    detail?.let { e -> ExecDetailDialog(vm, e, agentName(e.agentId),
+        projectName(e.projectId), onDismiss = { detail = null })
+}
+
+private fun execStatusColor(s: String): Color = when (s) {
+    "completed" -> NexusColors.Success
+    "running" -> NexusColors.Warning
+    "awaiting_approval" -> NexusColors.Primary
+    "failed", "timeout" -> NexusColors.Error
+    else -> NexusColors.TextSecondary
+}
+
+@Composable
+private fun ExecCard(e: AgentExecution, agentName: String, projectName: String,
+                     vm: NexusViewModel, onClick: () -> Unit) {
+    NexusCard {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f).clickable(onClick = onClick)) {
+                Text("#${e.id} ${vm.redactSecrets(e.command).take(80)}",
+                    fontSize = 12.sp, fontFamily = FontFamily.Monospace,
+                    color = NexusColors.TextPrimary, maxLines = 2)
+                Text("$agentName" +
+                    projectName.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty() +
+                    (e.cwd.takeIf { it.isNotBlank() }?.let { " · $it" } ?: "") +
+                    " · ${obsDateTime.format(Date(e.requestedAt))}",
+                    fontSize = 10.sp, color = NexusColors.TextSecondary)
+            }
+            Column(horizontalAlignment = Alignment.End) {
+                Text(e.status.uppercase(), fontSize = 10.sp,
+                    color = execStatusColor(e.status), fontFamily = FontFamily.Monospace)
+                if (e.exitCode >= 0) Text("exit ${e.exitCode}", fontSize = 9.sp,
+                    color = NexusColors.TextSecondary, fontFamily = FontFamily.Monospace)
+            }
         }
+        if (e.status == "awaiting_approval") {
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                NexusPrimaryButton("Approve & run", { vm.approveExecution(e.id) })
+                NexusSecondaryButton("Reject", { vm.rejectExecution(e.id) })
+            }
+        }
+        if (e.status == "running") {
+            Spacer(Modifier.height(6.dp))
+            NexusSecondaryButton("Cancel", { vm.cancelExecution(e.id) })
+        }
+    }
+}
+
+@Composable
+private fun ExecDetailDialog(vm: NexusViewModel, e: AgentExecution,
+                             agentName: String, projectName: String,
+                             onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Execution #${e.id}", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState())) {
+                Text("$agentName · ${projectName.ifBlank { "workspace" }} · " +
+                    e.status.uppercase() +
+                    (if (e.exitCode >= 0) " · exit ${e.exitCode}" else "") +
+                    " · ${formatElapsed((e.endedAt - e.startedAt).coerceAtLeast(0))}",
+                    fontSize = 11.sp, color = execStatusColor(e.status))
+                Spacer(Modifier.height(8.dp))
+                Text("$ "+vm.redactSecrets(e.command), fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace, color = NexusColors.Primary)
+                if (e.cwd.isNotBlank()) {
+                    Text("cwd: ${e.cwd}", fontSize = 10.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = NexusColors.TextSecondary)
+                }
+                if (e.error.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text("error: ${vm.redactSecrets(e.error)}", fontSize = 11.sp,
+                        color = NexusColors.Error)
+                }
+                if (e.stdout.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("STDOUT", fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        color = NexusColors.TextSecondary)
+                    TerminalText(vm, e.stdout, NexusColors.Success)
+                }
+                if (e.stderr.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text("STDERR", fontSize = 10.sp, fontWeight = FontWeight.Bold,
+                        color = NexusColors.TextSecondary)
+                    TerminalText(vm, e.stderr, NexusColors.Error)
+                }
+                if (e.status == "awaiting_approval") {
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        NexusPrimaryButton("Approve & run", { vm.approveExecution(e.id) })
+                        NexusSecondaryButton("Reject", { vm.rejectExecution(e.id) })
+                    }
+                }
+                if (e.status == "running") {
+                    Spacer(Modifier.height(10.dp))
+                    NexusSecondaryButton("Cancel execution", { vm.cancelExecution(e.id) })
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Tutup") } }
+    )
+}
+
+@Composable
+private fun TerminalText(vm: NexusViewModel, text: String, color: Color) {
+    Box(Modifier.fillMaxWidth()
+        .clip(RoundedCornerShape(8.dp))
+        .background(Color(0xFF0D1117))
+        .padding(8.dp)) {
+        Text(vm.redactSecrets(text), fontSize = 10.sp,
+            fontFamily = FontFamily.Monospace, color = color)
     }
 }
 

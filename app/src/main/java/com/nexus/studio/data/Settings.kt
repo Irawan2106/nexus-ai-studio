@@ -35,4 +35,21 @@ class Settings(context: Context) {
         prefs.edit().putString("agent_key_$id", key.trim()).apply()
     }
     fun clearAgentKey(id: Long) { prefs.edit().remove("agent_key_$id").apply() }
+
+    // Execution bridge (Slice 3.5) — local agent-bridge /v1/exec endpoint.
+    private val _execToken = MutableStateFlow(prefs.getString("exec_token", "") ?: "")
+    val execToken: StateFlow<String> = _execToken
+    private val _execUrl = MutableStateFlow(
+        prefs.getString("exec_url", "") ?: "http://127.0.0.1:8787")
+    val execUrl: StateFlow<String> = _execUrl
+
+    fun setExecToken(token: String) {
+        prefs.edit().putString("exec_token", token.trim()).apply()
+        _execToken.value = token.trim()
+    }
+    fun setExecUrl(url: String) {
+        prefs.edit().putString("exec_url", url.trim()).apply()
+        _execUrl.value = url.trim()
+    }
+    val hasExecBridge: Boolean get() = _execToken.value.isNotBlank() && _execUrl.value.isNotBlank()
 }
