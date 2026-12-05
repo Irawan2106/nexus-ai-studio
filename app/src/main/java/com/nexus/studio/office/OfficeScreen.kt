@@ -164,6 +164,8 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     inspect?.let { t ->
         InspectSheet(t, office, actors,
             onOpenAgent = { oa -> inspect = null; selected = oa },
+            onRunReady = { vm.runReadyTasks() },
+            onSummon = { rid -> ovm.summon(rid) },
             onDismiss = { inspect = null })
     }
 
@@ -626,14 +628,18 @@ private fun roomPurpose(id: String?): String = when (id) {
 private fun InspectSheet(
     target: InspectTarget,
     office: OfficeState, actors: Map<Long, ActorState>,
-    onOpenAgent: (OfficeAgent) -> Unit, onDismiss: () -> Unit,
+    onOpenAgent: (OfficeAgent) -> Unit,
+    onRunReady: () -> Unit, onSummon: (String) -> Unit,
+    onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss,
         containerColor = NexusColors.Surface) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             when (target) {
-                is InspectTarget.Furniture -> FurnSheetBody(target.f, office, actors, onOpenAgent)
-                is InspectTarget.Room -> RoomSheetBody(target.room, office, actors, onOpenAgent)
+                is InspectTarget.Furniture -> FurnSheetBody(target.f, office, actors,
+                    onOpenAgent, onRunReady)
+                is InspectTarget.Room -> RoomSheetBody(target.room, office, actors,
+                    onOpenAgent, onSummon)
             }
             Spacer(Modifier.height(10.dp))
             com.nexus.studio.ui.NexusSecondaryButton("Tutup", onDismiss,
@@ -645,7 +651,7 @@ private fun InspectSheet(
 @Composable
 private fun FurnSheetBody(
     f: OfficeMap.Furniture, office: OfficeState, actors: Map<Long, ActorState>,
-    onOpenAgent: (OfficeAgent) -> Unit,
+    onOpenAgent: (OfficeAgent) -> Unit, onRunReady: () -> Unit,
 ) {
     val roomName = OfficeMap.room(f.room)?.name ?: "TASK PLAZA"
     Text(furnKindLabel(f.kind), color = NexusColors.Primary,
@@ -704,13 +710,18 @@ private fun FurnSheetBody(
                     color = NexusColors.TextSecondary)
             }
         }
+        if (queued > 0) {
+            Spacer(Modifier.height(8.dp))
+            com.nexus.studio.ui.NexusPrimaryButton("Jalankan Antrean ($queued)",
+                onRunReady, modifier = Modifier.fillMaxWidth())
+        }
     }
 }
 
 @Composable
 private fun RoomSheetBody(
     room: OfficeMap.Room?, office: OfficeState, actors: Map<Long, ActorState>,
-    onOpenAgent: (OfficeAgent) -> Unit,
+    onOpenAgent: (OfficeAgent) -> Unit, onSummon: (String) -> Unit,
 ) {
     val name = room?.name ?: "TASK PLAZA"
     Text(name, color = NexusColors.Primary,
@@ -755,6 +766,17 @@ private fun RoomSheetBody(
             }
             Spacer(Modifier.height(6.dp))
         }
+    }
+
+    // summon: pull every agent into this room for ~45 s (visual)
+    if (room != null && office.agents.size > 1) {
+        Spacer(Modifier.height(10.dp))
+        com.nexus.studio.ui.NexusPrimaryButton(
+            "Panggil Semua Agent ke Sini", { onSummon(room.id) },
+            modifier = Modifier.fillMaxWidth())
+        Text("Semua agent akan berjalan ke ruangan ini selama ~45 detik.",
+            style = MaterialTheme.typography.bodySmall,
+            color = NexusColors.TextSecondary)
     }
 }
 

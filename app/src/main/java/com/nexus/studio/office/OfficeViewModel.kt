@@ -118,6 +118,17 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    // ---- summon: pull every agent into a room for ~45 s (visual only) ----
+    var gatherRoom by mutableStateOf<String?>(null)
+        private set
+    var gatherUntil by mutableStateOf(0L)
+        private set
+
+    fun summon(roomId: String) {
+        gatherRoom = roomId
+        gatherUntil = System.currentTimeMillis() + 45_000
+    }
+
     private fun maybeBeep(st: OfficeState) {
         if (!sfx || !officeVisible) return
         val newest = st.events.firstOrNull() ?: return
@@ -193,6 +204,15 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     private fun targetFor(
         oa: OfficeAgent, ordinal: Int, now: Long, a: ActorState,
     ): Pair<Pair<Int, Int>, Boolean> {
+        // active summon overrides normal routing until it expires
+        val g = gatherRoom
+        if (g != null) {
+            if (now < gatherUntil) {
+                val spots = OfficeMap.idleSpots(g)
+                if (spots.isNotEmpty())
+                    return spots[(oa.agent.id % spots.size).toInt()] to false
+            } else gatherRoom = null
+        }
         return when (oa.status) {
             OfficeStatus.COMPLETED -> {
                 val seats = OfficeMap.breakSeats
