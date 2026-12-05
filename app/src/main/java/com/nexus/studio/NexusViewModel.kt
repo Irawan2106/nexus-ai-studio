@@ -410,6 +410,8 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             _busy.value = "download-apk"
             val dir = File(getApplication<Application>().getExternalFilesDir(null), "apks").apply { mkdirs() }
             val out = File(dir, "${project.name}-${build.runNumber}.apk")
+            // hard cap: a stalled artifact stream must never wedge the busy flag
+            val finished = withTimeoutOrNull(180_000L) {
             try {
                 val parts = project.repoFullName.split("/")
                 // 1) resolve artifact id for THIS run (retry: list can lag right after completion)
@@ -430,7 +432,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (artifactId < 0) {
                     say("Artifact 'app-apk' untuk run ini tidak ditemukan/expired — buka GitHub ↗")
-                    onDone(null); return@launch
+                    onDone(null); return@withTimeoutOrNull true
                 }
                 // 2) stream zip with retries; the redirect target is a signed Azure URL
                 var lastErr: String? = null
@@ -471,11 +473,21 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                     say("Download gagal: $lastErr — coba lagi atau buka GitHub ↗")
                     onDone(null)
                 }
+            } catch (ce: CancellationException) {
+                out.delete(); throw ce
             } catch (e: Exception) {
                 out.delete()
                 say("Download gagal: ${e.message}")
                 onDone(null)
-            } finally { _busy.value = "" }
+            }
+            true
+            }
+            if (finished == null) {
+                out.delete()
+                say("Download timeout — koneksi ke GitHub lambat, coba lagi")
+                onDone(null)
+            }
+            _busy.value = ""
         }
 
     fun renameProject(id: Long, name: String) = viewModelScope.launch { db.projects().rename(id, name) }
