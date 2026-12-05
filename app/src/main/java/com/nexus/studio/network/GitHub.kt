@@ -165,7 +165,7 @@ private fun freeModelsFor(baseUrl: String): List<String> {
             "deepseek/deepseek-chat-v3-0324:free",
             "google/gemini-2.0-flash-exp:free")
         u.contains("groq") -> listOf(
-            "llama-3.3-70b-versatile", "openai/gpt-oss-120b", "llama-3.1-8b-instant")
+            "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "openai/gpt-oss-120b")
         u.contains("generativelanguage") -> listOf(
             "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.5-flash")
         u.contains("x.ai") -> listOf("grok-3-mini", "grok-2-latest")
@@ -177,7 +177,9 @@ private fun freeModelsFor(baseUrl: String): List<String> {
 
 private fun isModelOrQuotaError(e: Exception): Boolean {
     val he = e as? retrofit2.HttpException
-    if (he != null && (he.code() == 402 || he.code() == 429)) return true
+    // 402/429 = quota; 404 = model not found / endpoint moved — all worth
+    // retrying with the provider's free-model fallback list
+    if (he != null && (he.code() == 402 || he.code() == 429 || he.code() == 404)) return true
     val msg = (e.message ?: "") + " " + (he?.response()?.errorBody()?.string() ?: "")
     val l = msg.lowercase()
     return l.contains("quota") || l.contains("rate limit") || l.contains("insufficient") ||
