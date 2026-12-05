@@ -186,6 +186,7 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
         if (meeting) return
         meeting = true
         meetingOnDone = onDone
+        com.nexus.studio.Keeper.acquire(getApplication())
         gatherRoom = "meeting"
         gatherUntil = System.currentTimeMillis() + 150_000
         discussLines = emptyMap()
@@ -236,6 +237,7 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
             discussLines = emptyMap()
             meetingOnDone?.invoke(transcript)
             meetingOnDone = null
+            com.nexus.studio.Keeper.release(getApplication())
         }
     }
 

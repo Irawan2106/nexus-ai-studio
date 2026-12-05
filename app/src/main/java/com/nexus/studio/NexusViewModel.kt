@@ -559,6 +559,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
     private val autoFixLaunched = mutableSetOf<Long>()
 
     private fun launchTask(taskId: Long, agentId: Long) {
+        Keeper.acquire(getApplication())
         val job = viewModelScope.launch {
             val tried = mutableSetOf<Long>()
             var currentAgentId = agentId
@@ -637,6 +638,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             } finally {
                 tried.forEach { agentJobs.remove(it) }
                 taskFallbackCount.remove(taskId)
+                Keeper.release(getApplication())
                 runReadyTasks()
             }
         }
@@ -914,6 +916,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                  selfAssign: Boolean = false) = viewModelScope.launch {
         val agent = db.agents().agents().first().firstOrNull { it.id == agentId } ?: return@launch
         _busy.value = "autoplan"
+        Keeper.acquire(getApplication())
         try {
             val project = if (projectId != 0L) db.projects().byId(projectId) else null
             val prompt = """Break this Android project request into 2-5 independent coding tasks.
@@ -997,7 +1000,7 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
             say("Auto-plan: ${arr.size() + if (contractId != 0L) 1 else 0} task dibuat — eksekusi dimulai")
         } catch (e: Exception) {
             say("Auto-plan gagal: ${e.message}")
-        } finally { _busy.value = "" }
+        } finally { _busy.value = ""; Keeper.release(getApplication()) }
     }
 
     /**
