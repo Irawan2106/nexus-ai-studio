@@ -390,9 +390,9 @@ object OfficeArt {
         // team member looks distinct even without a dedicated archetype
         if (arch == Archetype.GENERIC && seed != 0L) {
             val hue = ((seed * 37) % 360).toInt()
-            val jAccent = hsv(hue, 0.75f, 0.95f)
-            val jVisor = hsv(hue, 0.65f, 1.0f)
-            val jSuit = hsv((hue + 200) % 360, 0.25f, 0.32f)
+            val jAccent = hsv(hue.toFloat(), 0.75f, 0.95f)
+            val jVisor = hsv(hue.toFloat(), 0.65f, 1.0f)
+            val jSuit = hsv(((hue + 200) % 360).toFloat(), 0.25f, 0.32f)
             return p.copy(accent = jAccent, visor = jVisor,
                 suit = jSuit, suitD = shade(jSuit, 0.8f),
                 trim = shade(jAccent, 0.7f))

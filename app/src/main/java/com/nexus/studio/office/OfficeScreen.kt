@@ -678,7 +678,7 @@ private fun DrawScope.drawAgents(
         val emote = emotes[oa.agent.id]
         if (emote != null && emote.second > now) {
             val bob = if (reducedMotion) 0f
-                else kotlin.math.round(kotlin.math.sin(now / 180.0) * 1.5f)
+                else kotlin.math.round(kotlin.math.sin(now / 180.0) * 1.5).toFloat()
             val eStyle = TextStyle(fontSize = (12f / s).sp)
             val ew = tm.measure(emote.first, eStyle).size.width
             val ex = rx * OfficeMap.TILE - ew / 2f
@@ -2109,8 +2109,10 @@ private fun PlanDetailDialog(opt: PlanOption, onChoose: () -> Unit, onClose: () 
                 if (opt.screens.isNotEmpty()) {
                     Spacer(Modifier.height(10.dp))
                     SheetTag("WIREFRAME · ${opt.screens.size} LAYAR")
-                    opt.screens.forEach { MockupPhone(it, Modifier.fillMaxWidth())
-                        .padding(vertical = 4.dp) }
+                    opt.screens.forEach {
+                        MockupPhone(it, Modifier.fillMaxWidth()
+                            .padding(vertical = 4.dp))
+                    }
                 }
                 if (opt.style.isNotBlank()) {
                     Spacer(Modifier.height(8.dp))
