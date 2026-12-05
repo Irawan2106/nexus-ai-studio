@@ -55,6 +55,7 @@ import com.nexus.studio.office.OfficeScreen
 import com.nexus.studio.office.OfficeViewModel
 import com.nexus.studio.ui.AgentsScreen
 import com.nexus.studio.ui.AgentChatScreen
+import com.nexus.studio.ui.CollabScreen
 import com.nexus.studio.ui.ConsoleScreen
 import com.nexus.studio.ui.ObserverScreen
 import com.nexus.studio.ui.DashboardScreen
@@ -175,7 +176,8 @@ fun NexusRoot() {
             }
             composable("console") { ConsoleScreen(vm) }
             composable("observer") { ObserverScreen(vm) }
-            composable("tasks") { TasksScreen(vm) }
+            composable("tasks") { TasksScreen(vm, nav) }
+            composable("collab") { CollabScreen(vm, nav) }
             composable("settings") { SettingsScreen(vm, nav) }
         }
     }

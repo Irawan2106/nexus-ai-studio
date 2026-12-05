@@ -144,7 +144,9 @@ fun nexusStatus(status: String): Pair<String, Color> = when (status) {
     "idle" -> "IDLE" to NexusColors.Primary
     "pending", "assigned" -> status.uppercase() to NexusColors.TextSecondary
     "waiting" -> "WAITING" to NexusColors.Warning
-    "reviewing" -> "REVIEW" to NexusColors.Secondary
+    "reviewing", "review" -> "REVIEW" to NexusColors.Secondary
+    "planning" -> "PLANNING" to NexusColors.Secondary
+    "paused" -> "PAUSED" to NexusColors.Warning
     else -> status.uppercase() to NexusColors.TextSecondary
 }
 

@@ -48,7 +48,7 @@ val ROLE_PRESETS = mapOf(
 )
 
 @Composable
-fun TasksScreen(vm: NexusViewModel) {
+fun TasksScreen(vm: NexusViewModel, nav: androidx.navigation.NavHostController? = null) {
     val tasks by vm.db.tasks().tasks().collectAsState(initial = emptyList())
     val agents by vm.db.agents().agents().collectAsState(initial = emptyList())
     val projects by vm.db.projects().projects().collectAsState(initial = emptyList())
@@ -73,8 +73,13 @@ fun TasksScreen(vm: NexusViewModel) {
                     style = MaterialTheme.typography.bodySmall,
                     color = NexusColors.TextSecondary)
             }
-            NexusSecondaryButton("▶ Run ready", { vm.runReadyTasks() },
-                enabled = busy != "run-tasks")
+            Row {
+                if (nav != null) TextButton(onClick = { nav.navigate("collab") }) {
+                    Text("Collab", color = NexusColors.Primary,
+                        style = MaterialTheme.typography.labelMedium) }
+                NexusSecondaryButton("▶ Run ready", { vm.runReadyTasks() },
+                    enabled = busy != "run-tasks")
+            }
         }
         if (notice.isNotBlank()) {
             Spacer(Modifier.height(4.dp))

@@ -91,6 +91,13 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         uiPrefs.edit().putInt("max_parallel", v).apply()
         _maxParallel.value = v
     }
+    /** Slice 6B: supervisor review gate for repo-writing tasks (default on). */
+    private val _reviewGate = MutableStateFlow(uiPrefs.getBoolean("review_gate", true))
+    val reviewGate: StateFlow<Boolean> = _reviewGate
+    fun setReviewGate(on: Boolean) {
+        uiPrefs.edit().putBoolean("review_gate", on).apply()
+        _reviewGate.value = on
+    }
 
     init {
         // If the process died mid-task, don't leave agents/tasks stuck.
@@ -963,7 +970,11 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         if (agents.isEmpty()) { say("Belum ada agent aktif — tambahkan agent dulu"); return@launch }
         var running = db.tasks().openTasks().count { it.status == "running" }
         val busyAgents = mutableSetOf<Long>()
+        // Slice 6: tasks inside a paused collaboration stay queued.
+        val pausedCollabs = db.collaborations().collaborations().first()
+            .filter { it.status == "paused" }.map { it.id }.toSet()
         for (t in db.tasks().openTasks().sortedBy { it.priority }) {
+            if (t.collaborationId in pausedCollabs) continue
             if (running >= cap) break
             if (t.status == "running") { running++; continue }
             // unassigned tasks wait for self-assign / manual assignment —
@@ -1153,6 +1164,28 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                         val outcome = withTimeoutOrNull(10 * 60_000) {
                             runAgentTask(task, agent)
                         } ?: throw RuntimeException("agent timeout 10 menit")
+                        // Slice 6B review gate: tasks that committed repo files
+                        // wait in "reviewing" while the supervisor checks output.
+                        // Dependents stay blocked (depsDone needs "completed").
+                        if (outcome.committedFiles.isNotEmpty() && _reviewGate.value) {
+                            db.tasks().updateTask(taskId, "reviewing", agent.id, 95,
+                                outcome.summary.take(4000), task.startedAt, 0)
+                            ev("REVIEW_REQUESTED", agentId = agent.id,
+                                projectId = task.projectId, taskId = taskId,
+                                desc = "${task.title.take(120)} — ${outcome.committedFiles.size} file")
+                            db.agents().insertMessage(AgentMessage(agentId = agent.id, role = "assistant",
+                                content = "[task #$taskId] ${task.title}\n\n${outcome.agentReply}"))
+                            ev("AGENT_MESSAGE", agentId = agent.id, projectId = task.projectId,
+                                taskId = taskId, status = "assistant",
+                                desc = "[task #$taskId] ${outcome.agentReply.take(180)}")
+                            db.agents().setStatus(agent.id, "done")
+                            val revProject = if (task.projectId != 0L)
+                                db.projects().byId(task.projectId) else null
+                            viewModelScope.launch {
+                                reviewTaskOutput(taskId, agent, task, revProject, outcome)
+                            }
+                            break
+                        }
                         db.tasks().updateTask(taskId, "completed", agent.id, 100, outcome.summary.take(4000),
                             task.startedAt, System.currentTimeMillis())
                         ev("TASK_COMPLETED", agentId = agent.id, projectId = task.projectId,
@@ -1174,6 +1207,8 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                                 pollBuilds(proj)
                             }
                         }
+                        if (task.collaborationId != 0L)
+                            refreshCollaborationStatus(task.collaborationId)
                         break
                     } catch (e: CancellationException) {
                         db.tasks().updateTask(taskId, "cancelled", agent.id, 0,
@@ -1216,11 +1251,123 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         agentJobs[agentId] = job
     }
 
+    /**
+     * Slice 6B — supervisor quality gate. Only runs for tasks that actually
+     * committed files. Verdicts: APPROVED → completed; NEEDS_REVISION →
+     * spawn revision task; REJECTED → failed; review errors never block —
+     * the task completes with an honest REVIEW_COMPLETED error verdict.
+     */
+    private suspend fun reviewTaskOutput(
+        taskId: Long, worker: AgentProfile, task: AgentTask,
+        project: NexusProject?, outcome: TaskOutcome,
+    ) {
+        val collab = if (task.collaborationId != 0L)
+            db.collaborations().byId(task.collaborationId) else null
+        val agents = db.agents().agents().first().filter { it.enabled }
+        val supervisor = agents.firstOrNull { it.id == collab?.supervisorId }
+            ?: agents.firstOrNull { it.role == "architect" }
+            ?: agents.firstOrNull { it.id != worker.id }
+        suspend fun approve() {
+            db.tasks().updateTask(taskId, "completed", worker.id, 100,
+                outcome.summary.take(4000), task.startedAt, System.currentTimeMillis())
+            ev("TASK_COMPLETED", agentId = worker.id, projectId = task.projectId,
+                taskId = taskId, status = "completed", desc = task.title.take(200))
+            maybeAutoBuild(task.projectId)
+        }
+        if (supervisor == null) {
+            approve()
+            ev("REVIEW_COMPLETED", taskId = taskId, projectId = task.projectId,
+                status = "skipped", desc = "no supervisor available")
+            if (task.collaborationId != 0L) refreshCollaborationStatus(task.collaborationId)
+            return
+        }
+        try {
+            val prompt = """You are the review supervisor for an agent task that committed files to a repo.
+Decide if the output is acceptable.
+
+TASK: ${task.title}
+${task.description.take(600)}
+
+FILES COMMITTED: ${outcome.committedFiles.joinToString(", ")}
+${if (outcome.conflictFiles.isNotEmpty()) "FILE CONFLICTS (also touched by other tasks — check for overwrite/contradiction): ${outcome.conflictFiles.joinToString(", ")}" else ""}
+
+AGENT SUMMARY:
+${outcome.summary.take(2500)}
+
+AGENT REPLY (tail):
+${outcome.agentReply.takeLast(3000)}
+
+Reply with ONLY a JSON object:
+{"verdict":"APPROVED|NEEDS_REVISION|REJECTED","feedback":"one-paragraph actionable feedback or empty"}
+Use APPROVED only if the work looks complete and consistent. Use NEEDS_REVISION for fixable issues. Use REJECTED for fundamentally wrong/dangerous output."""
+            val reply = withTimeoutOrNull(120_000) {
+                agentClient.sendChat(supervisor.baseUrl,
+                    settings.agentKey(supervisor.id).ifBlank { supervisor.apiKey },
+                    supervisor.model,
+                    listOf("system" to "You are a strict code reviewer. Output JSON only.",
+                           "user" to prompt))
+            } ?: throw RuntimeException("review timeout")
+            val verdict = when {
+                reply.contains("NEEDS_REVISION") -> "NEEDS_REVISION"
+                reply.contains("REJECTED") -> "REJECTED"
+                reply.contains("APPROVED") -> "APPROVED"
+                else -> "ERROR"
+            }
+            val feedback = try {
+                reply.substringAfter("\"feedback\"").substringAfter(":")
+                    .trim().trim('"').removeSuffix("}").trim().take(800)
+            } catch (_: Exception) { reply.take(300) }
+            ev("REVIEW_COMPLETED", agentId = supervisor.id, projectId = task.projectId,
+                taskId = taskId, status = verdict, desc = feedback.take(200))
+            when (verdict) {
+                "APPROVED" -> approve()
+                "NEEDS_REVISION" -> {
+                    db.tasks().updateTask(taskId, "completed", worker.id, 100,
+                        (outcome.summary.take(3500) + "\n\n[review: needs_revision → revision task]").take(4000),
+                        task.startedAt, System.currentTimeMillis())
+                    val revId = insertTaskEv(AgentTask(
+                        projectId = task.projectId, agentId = worker.id,
+                        title = "Revision: ${task.title.take(80)}",
+                        description = task.description.take(800) +
+                            "\n\n--- REVIEW FEEDBACK (wajib diperbaiki) ---\n$feedback" +
+                            "\n\nFiles committed sebelumnya: " +
+                            outcome.committedFiles.joinToString(", ") +
+                            " — perbaiki dan commit versi revisi.",
+                        priority = task.priority,
+                        collaborationId = task.collaborationId,
+                    ))
+                    ev("REVISION_REQUESTED", agentId = supervisor.id,
+                        projectId = task.projectId, taskId = revId,
+                        desc = "revision of #$taskId")
+                    runReadyTasks()
+                }
+                "REJECTED" -> {
+                    db.tasks().updateTask(taskId, "failed", worker.id, 0,
+                        "Review REJECTED: $feedback".take(4000),
+                        task.startedAt, System.currentTimeMillis())
+                    ev("TASK_FAILED", agentId = worker.id, projectId = task.projectId,
+                        taskId = taskId, status = "failed",
+                        desc = "review rejected #$taskId")
+                }
+                else -> approve() // ERROR — never block completion on reviewer failure
+            }
+            if (task.collaborationId != 0L) refreshCollaborationStatus(task.collaborationId)
+        } catch (e: Exception) {
+            approve()
+            ev("REVIEW_COMPLETED", agentId = supervisor.id, projectId = task.projectId,
+                taskId = taskId, status = "error",
+                desc = "review gagal: ${e.message?.take(120)}")
+            if (task.collaborationId != 0L) refreshCollaborationStatus(task.collaborationId)
+        }
+    }
+
     private suspend fun failTask(taskId: Long, agentId: Long, reason: String) {
         val task = db.tasks().byId(taskId) ?: return
         db.tasks().updateTask(taskId, "failed", agentId, 0, reason, task.startedAt, System.currentTimeMillis())
         ev("TASK_FAILED", agentId = agentId, projectId = task.projectId, taskId = taskId,
             status = "failed", desc = "${task.title.take(150)} — ${reason.take(200)}")
+        if (task.collaborationId != 0L)
+            refreshCollaborationStatus(task.collaborationId)
     }
 
     /** Pick next enabled agent: same role first, then any other enabled agent not currently working. */
@@ -1231,7 +1378,9 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             ?: agents.firstOrNull()
     }
 
-    private data class TaskOutcome(val agentReply: String, val summary: String)
+    private data class TaskOutcome(val agentReply: String, val summary: String,
+                                    val committedFiles: List<String> = emptyList(),
+                                    val conflictFiles: List<String> = emptyList())
 
     /** One agent attempt: chat → optional repo commits → summary. Throws on agent/HTTP failure. */
     private suspend fun runAgentTask(task: AgentTask, agent: AgentProfile): TaskOutcome {
@@ -1304,12 +1453,13 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
 
         // Parse ===FILE: path=== blocks and commit them to the project repo.
         var summary = ""
+        val committed = mutableListOf<String>()
+        val conflicts = mutableListOf<String>()
         if (project != null && project.repoFullName.isNotBlank()) {
             val files = parseFileBlocks(reply)
             if (files.isEmpty()) {
                 summary = "Agent selesai tapi tidak ada blok ===FILE=== yang valid.\n${reply.take(1500)}"
             } else {
-                val committed = mutableListOf<String>()
                 val errors = mutableListOf<String>()
                 val skipped = mutableListOf<String>()
                 // Build config is owned by the Factory template / auto-fix —
@@ -1321,8 +1471,21 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                     p.endsWith("settings.gradle.kts") || p.endsWith("settings.gradle") ||
                     p.endsWith("gradle.properties") || p.contains("libs.versions.toml")
                 val toWrite = files.take(20)
+                // Slice 6C: file ownership — a path committed by a DIFFERENT
+                // task is a conflict (GitHub history keeps both, but the
+                // reviewer and dashboard must see it).
+                val priorCommits = db.events().eventsOfType("FILE_COMMITTED")
+                    .first().filter { it.taskId != task.id }
                 for ((fi, pair) in toWrite.withIndex()) {
                     val (path, content) = pair
+                    val conflictWith = priorCommits.firstOrNull { it.description == path }
+                    if (conflictWith != null) {
+                        conflicts += path
+                        ev("FILE_CONFLICT_DETECTED", agentId = agent.id,
+                            projectId = project.id, taskId = task.id,
+                            desc = path,
+                            meta = "{\"conflictWithTask\":" + conflictWith.taskId + "}")
+                    }
                     if (isBuildCritical(path) && !isAutoFix) {
                         skipped += path
                     } else {
@@ -1352,12 +1515,16 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                         append("\nGagal commit:\n")
                         errors.forEach { append("• ").append(it).append('\n') }
                     }
+                    if (conflicts.isNotEmpty()) {
+                        append("\nFILE CONFLICT — also touched by other tasks:\n")
+                        conflicts.forEach { append("• ").append(it).append('\n') }
+                    }
                 }
             }
         } else {
             summary = reply.take(2000)
         }
-        return TaskOutcome(reply, summary)
+        return TaskOutcome(reply, summary, committed, conflicts)
     }
 
     /** Parse `===FILE: path=== ... ===END===` blocks from agent output. */
