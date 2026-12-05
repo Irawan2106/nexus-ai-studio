@@ -45,6 +45,9 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
     // ---- transient UI state ----
     private val _busy = MutableStateFlow("")
     val busy: StateFlow<String> = _busy
+    /** 0..100 while an APK artifact streams in; -1 when idle. */
+    private val _apkProgress = MutableStateFlow(-1)
+    val apkProgress: StateFlow<Int> = _apkProgress
     private val _notice = MutableStateFlow("")
     val notice: StateFlow<String> = _notice
     private fun say(msg: String) { _notice.value = msg }
@@ -408,6 +411,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
     fun downloadApk(build: BuildRecord, project: NexusProject, onDone: (File?) -> Unit) =
         viewModelScope.launch {
             _busy.value = "download-apk"
+            _apkProgress.value = 0
             val dir = File(getApplication<Application>().getExternalFilesDir(null), "apks").apply { mkdirs() }
             val out = File(dir, "${project.name}-${build.runNumber}.apk")
             // hard cap: a stalled artifact stream must never wedge the busy flag
@@ -445,7 +449,20 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                             var entry = zis.nextEntry
                             while (entry != null) {
                                 if (entry.name.endsWith(".apk") && !entry.isDirectory) {
-                                    FileOutputStream(out).use { fos -> zis.copyTo(fos) }
+                                    val total = entry.size
+                                    FileOutputStream(out).use { fos ->
+                                        val buf = ByteArray(64 * 1024)
+                                        var read = 0L
+                                        while (true) {
+                                            val n = zis.read(buf)
+                                            if (n < 0) break
+                                            fos.write(buf, 0, n)
+                                            read += n
+                                            if (total > 0)
+                                                _apkProgress.value =
+                                                    (read * 100 / total).toInt().coerceIn(0, 99)
+                                        }
+                                    }
                                     found = true; break
                                 }
                                 entry = zis.nextEntry
@@ -483,10 +500,25 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             true
             }
             if (finished == null) {
-                out.delete()
-                say("Download timeout — koneksi ke GitHub lambat, coba lagi")
-                onDone(null)
+                // the APK bytes may already be fully on disk — only delete if invalid
+                val usable = out.length() > 100_000 && runCatching {
+                    FileInputStream(out).use { fis ->
+                        val magic = ByteArray(2); fis.read(magic)
+                        magic[0] == 'P'.code.toByte() && magic[1] == 'K'.code.toByte()
+                    }
+                }.getOrDefault(false)
+                if (usable) {
+                    db.builds().setApk(build.id, out.name, out.absolutePath,
+                        System.currentTimeMillis())
+                    say("APK tersimpan: ${out.absolutePath}")
+                    onDone(out)
+                } else {
+                    out.delete()
+                    say("Download timeout — koneksi ke GitHub lambat, coba lagi")
+                    onDone(null)
+                }
             }
+            _apkProgress.value = -1
             _busy.value = ""
         }
 

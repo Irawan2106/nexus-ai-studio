@@ -1280,6 +1280,7 @@ private fun commsText(raw: String): String {
 private fun ApksPanel(office: OfficeState, vm: NexusViewModel) {
     val ctx = LocalContext.current
     val busy by vm.busy.collectAsState()
+    val apkPct by vm.apkProgress.collectAsState()
     // newest successful build per project
     val apks = office.projects.mapNotNull { p ->
         office.builds
@@ -1309,8 +1310,17 @@ private fun ApksPanel(office: OfficeState, vm: NexusViewModel) {
                     { vm.apkContentUri(b)?.let { launchApkInstall(ctx, it) } },
                     modifier = Modifier.fillMaxWidth())
             } else {
+                if (busy == "download-apk") {
+                    Spacer(Modifier.height(6.dp))
+                    NexusProgressBar(apkPct.coerceIn(0, 100),
+                        color = NexusColors.Primary, indeterminate = apkPct < 0,
+                        modifier = Modifier.fillMaxWidth())
+                    Text(if (apkPct >= 0) "Downloading… $apkPct%" else "Downloading…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NexusColors.TextSecondary)
+                }
                 com.nexus.studio.ui.NexusPrimaryButton(
-                    if (busy == "download-apk") "Downloading…" else "Download APK",
+                    "Download APK",
                     enabled = busy != "download-apk",
                     onClick = { vm.downloadApk(b, p) { } },
                     modifier = Modifier.fillMaxWidth())
