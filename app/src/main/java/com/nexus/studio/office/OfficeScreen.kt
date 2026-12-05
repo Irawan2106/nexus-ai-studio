@@ -90,6 +90,7 @@ import android.content.res.Configuration
 import android.graphics.BitmapFactory
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.navigation.NavHostController
 import com.google.gson.JsonParser
@@ -861,7 +862,7 @@ private fun DrawScope.drawAgents(
         if (!reducedMotion) when (pose) {
             // celebration hop + fail shiver sell the state without new art
             OfficeArt.Pose.CELEBRATE ->
-                fy -= kotlin.math.abs(kotlin.math.sin(now / 160.0)) * 18f
+                fy -= kotlin.math.abs(kotlin.math.sin(now / 160.0)).toFloat() * 18f
             OfficeArt.Pose.FAIL ->
                 fx += kotlin.math.sin(now / 45.0).toFloat() * 3f
             else -> {}
@@ -898,11 +899,11 @@ private fun DrawScope.drawAgents(
             val col = ObliqueArt.agentCol(it.a.dir)
             val ci = ObliqueArt.charIndex(it.oa.archetype, it.oa.agent.id)
             val gray = if (it.oa.status == OfficeStatus.OFFLINE)
-                ColorFilter.colorMatrix(floatArrayOf(
+                ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
                     0.299f, 0.587f, 0.114f, 0f, 0f,
                     0.299f, 0.587f, 0.114f, 0f, 0f,
                     0.299f, 0.587f, 0.114f, 0f, 0f,
-                    0f, 0f, 0f, 1f, 0f)) else null
+                    0f, 0f, 0f, 1f, 0f))) else null
             drawImage(sheet,
                 srcOffset = IntOffset(col * ObliqueArt.CELL, (ci * 3 + row) * ObliqueArt.CELL),
                 srcSize = IntSize(ObliqueArt.CELL, ObliqueArt.CELL),

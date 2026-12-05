@@ -429,10 +429,10 @@ object ObliqueArt {
                 var row = 0
                 while (row < 3) {
                     val yy = 4 + row * 4
-                    c.rectArt(2, yy.toFloat(), ww - 5, 1f, argb(72, 52, 34))
+                    c.rectArt(2f, yy.toFloat(), ww - 5, 1f, argb(72, 52, 34))
                     val n = minOf((ww / 4).toInt(), 6)
                     for (j in 0 until n)
-                        c.rectArt(3 + j * 4, yy - 3f, 2f, 3f, bookCols[(row + j) % 5])
+                        c.rectArt((3 + j * 4).toFloat(), yy - 3f, 2f, 3f, bookCols[(row + j) % 5])
                     row++
                 }
                 c.rectArt(1f, 1f, 1.6f, hh - 3, lit(argb(112, 82, 52), 0.4f))
