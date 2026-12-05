@@ -346,6 +346,36 @@ object OfficeMap {
         return x to y
     }
 
+    /** Candidate tiles per idle activity (all verified walkable). */
+    fun actSpots(act: IdleAct): List<Pair<Int, Int>> = when (act) {
+        IdleAct.COFFEE -> listOf(
+            42 to 14, 44 to 14, 43 to 15,          // break room machine
+            22 to 27, 24 to 27, 23 to 26)          // plaza machine
+        IdleAct.SLEEP -> listOf(
+            36 to 16, 37 to 16, 38 to 16, 40 to 16, // break sofa front
+            20 to 27, 21 to 27)                     // plaza sofa front
+        IdleAct.GAME -> listOf(
+            4 to 26, 9 to 26, 4 to 29, 9 to 29,     // bullpen desk chairs
+            26 to 28, 27 to 28,                     // plaza table chairs
+            42 to 6)                                // lab desk chair
+        IdleAct.READ -> listOf(
+            4 to 18, 11 to 19,                      // research shelves
+            19 to 7,                                // dev shelf
+            6 to 30,                                // bullpen shelf
+            36 to 7)                                // lab server side
+        IdleAct.STRETCH -> listOf(
+            25 to 29, 31 to 29, 36 to 28, 30 to 27, // plaza rug
+            7 to 5,                                 // exec center
+            7 to 16,                                // research center
+            39 to 16,                               // break rug
+            27 to 15)                               // meeting
+        IdleAct.CHAT -> listOf(
+            25 to 28, 28 to 28,                     // plaza pair
+            22 to 15, 24 to 15,                     // meeting pair
+            38 to 16, 40 to 16)                     // break pair
+        IdleAct.PHONE, IdleAct.NONE -> emptyList()
+    }
+
     /** Task-board gather tiles (south of the plaza board kiosk). */
     val boardGather = listOf(30 to 26, 31 to 26, 32 to 26, 33 to 26)
 

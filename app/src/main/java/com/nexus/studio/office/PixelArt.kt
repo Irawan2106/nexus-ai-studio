@@ -325,8 +325,9 @@ object OfficeArt {
     // ================= AGENT SPRITES =================
 
     enum class Pose {
-        STAND, IDLE_A, IDLE_B, WALK_A, WALK_B, TYPE_A, TYPE_B,
-        THINK, TALK, CELEBRATE, FAIL, SIT_A, SIT_B
+        STAND, IDLE_A, IDLE_B, BLINK, WALK_A, WALK_B, TYPE_A, TYPE_B,
+        THINK, TALK, CELEBRATE, FAIL, SIT_A, SIT_B,
+        SLEEP, GAME, READ, COFFEE, STRETCH, PHONE
     }
 
     /** 16x22 chibi android. pose selects the frame; archetype selects palette. */
@@ -383,10 +384,11 @@ object OfficeArt {
         var legL = 0; var legR = 0
         var armL = ArmMode.DOWN; var armR = ArmMode.DOWN
         var crouch = false
+        var eyesClosed = false
         when (pose) {
             Pose.IDLE_B -> { headDy = -1; bob = -1 }
             Pose.WALK_A -> { legL = -1; legR = 1; armL = ArmMode.FWD; armR = ArmMode.DOWN }
-            Pose.WALK_B -> { legL = 1; legR = -1; armL = ArmMode.DOWN; armR = ArmMode.FWD }
+            Pose.WALK_B -> { legL = 1; legR = -1; armL = ArmMode.DOWN; armR = ArmMode.FWD; bob = -1 }
             Pose.TYPE_A -> { armL = ArmMode.FWD; armR = ArmMode.FWD }
             Pose.TYPE_B -> { armL = ArmMode.FWD2; armR = ArmMode.FWD2; headDy = 1 }
             Pose.THINK -> { armR = ArmMode.CHIN; headDy = -1 }
@@ -394,7 +396,14 @@ object OfficeArt {
             Pose.CELEBRATE -> { armL = ArmMode.UP; armR = ArmMode.UP; headDy = -1 }
             Pose.FAIL -> { headDy = 2; armL = ArmMode.SLUMP; armR = ArmMode.SLUMP }
             Pose.SIT_A, Pose.SIT_B -> { crouch = true; armL = ArmMode.FWD; armR = ArmMode.FWD }
-            Pose.STAND, Pose.IDLE_A -> {}
+            Pose.SLEEP -> { crouch = true; headDy = 2; eyesClosed = true
+                armL = ArmMode.SLUMP; armR = ArmMode.SLUMP }
+            Pose.GAME -> { crouch = true; armL = ArmMode.FWD; armR = ArmMode.FWD }
+            Pose.READ -> { armL = ArmMode.FWD; armR = ArmMode.FWD2 }
+            Pose.COFFEE -> { armR = ArmMode.CHIN }
+            Pose.STRETCH -> { armL = ArmMode.UP; armR = ArmMode.UP; headDy = -1 }
+            Pose.PHONE -> { armR = ArmMode.UP }
+            Pose.STAND, Pose.IDLE_A, Pose.BLINK -> { eyesClosed = pose == Pose.BLINK }
         }
         val hy = headDy + bob
 
@@ -402,8 +411,11 @@ object OfficeArt {
         px.rect(3, hy, 10, 3, p.hair)
         px.rect(4, hy + 3, 8, 5, p.skin)
         px.rect(4, hy + 4, 8, 2, p.visor)
-        px.set(5, hy + 5, 0xFFFFFFFF.toInt())
-        px.set(10, hy + 5, 0xFFFFFFFF.toInt())
+        if (eyesClosed) px.hline(5, hy + 5, 6, 0xFF0B101D.toInt())
+        else {
+            px.set(5, hy + 5, 0xFFFFFFFF.toInt())
+            px.set(10, hy + 5, 0xFFFFFFFF.toInt())
+        }
         px.rect(4, hy + 8, 8, 1, p.hair)
         px.rect(7, hy + 9, 2, 1, p.skin)
 
@@ -463,6 +475,23 @@ object OfficeArt {
             Archetype.GENERIC -> {
                 px.hline(4, hy + 1, 8, p.trim)
             }
+        }
+
+        // ---- activity props (held items) ----
+        when (pose) {
+            Pose.READ -> {
+                px.rect(6, ty + 3, 4, 2, 0xFFE8ECF4.toInt())   // book
+                px.hline(6, ty + 4, 4, 0xFF94A3B8.toInt())
+            }
+            Pose.COFFEE -> {
+                px.rect(11, 12 + bob, 2, 2, 0xFFCBD5E1.toInt()) // cup at hand
+                px.set(12, 11 + bob, 0xFFCBD5E1.toInt())        // steam
+            }
+            Pose.PHONE -> {
+                px.rect(12, 8 + bob, 2, 3, 0xFF0B101D.toInt())  // phone
+                px.set(13, 9 + bob, 0xFF22D3EE.toInt())         // screen glow
+            }
+            else -> {}
         }
     }
 

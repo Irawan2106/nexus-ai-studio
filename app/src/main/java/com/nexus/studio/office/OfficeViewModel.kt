@@ -29,6 +29,15 @@ data class ActorState(
     var moving: Boolean = false,
     var sit: Boolean = false,
     var nextWander: Long = 0,
+    // ambient idle activity
+    var act: IdleAct = IdleAct.NONE,
+    var actUntil: Long = 0,
+    var nextAct: Long = 0,
+    var actSpot: Int = 0,
+    // human-ish movement
+    var speedMul: Float = 1f,
+    var dir: Int = 0,                          // -1 left, +1 right, 0 front
+    var pauseUntil: Long = 0,
 )
 
 class OfficeViewModel(app: Application) : AndroidViewModel(app) {
@@ -144,8 +153,10 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     // ================= MOVEMENT =================
 
     private fun tickActors() {
+        val now = System.currentTimeMillis()
         val st = _office.value
         val agents = st.agents
+        val idleCount = agents.count { it.status == OfficeStatus.IDLE }
         val cur = _actors.value.toMutableMap()
         // drop actors for removed agents
         cur.keys.retainAll(agents.map { it.agent.id }.toSet())
@@ -157,7 +168,9 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
                     id = oa.agent.id,
                     x = sx + 0.5f, y = sy + 0.5f,
                     path = emptyList(), tx = sx, ty = sy,
-                    nextWander = System.currentTimeMillis() + Random.nextLong(8_000, 20_000),
+                    nextWander = now + Random.nextLong(8_000, 20_000),
+                    nextAct = now + Random.nextLong(5_000, 18_000),
+                    speedMul = 0.78f + (oa.agent.id % 6) * 0.09f,   // 0.78–1.23
                 )
             }
         }
@@ -167,7 +180,7 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
             val n = ordinal.getOrDefault(oa.homeRoom, 0)
             ordinal[oa.homeRoom] = n + 1
             val a = cur[oa.agent.id] ?: return@forEach
-            val (tt, sit) = targetFor(oa, n, System.currentTimeMillis(), a)
+            val (tt, sit) = targetFor(oa, n, now, a, idleCount)
             val (wtx, wty) = OfficeMap.nearestWalkable(tt.first, tt.second)
             val atTarget = a.x.toInt() == wtx && a.y.toInt() == wty
             if (wtx != a.tx || wty != a.ty ||
@@ -177,21 +190,31 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
                 a.path = if (fromX == wtx && fromY == wty) emptyList()
                     else OfficeMap.findPath(fromX, fromY, wtx, wty)
                 a.moving = a.path.isNotEmpty()
+                // occasional hesitation before setting off
+                if (a.moving && Random.nextFloat() < 0.15f)
+                    a.pauseUntil = now + Random.nextLong(350, 1_000)
             }
-            // advance along path (~3 tiles/sec at 120 ms tick)
+            // advance along path (~3 tiles/sec at 120 ms tick, per-agent speed)
             if (a.moving && a.path.isNotEmpty()) {
-                val (nx, ny) = a.path.first()
-                val gx = nx + 0.5f; val gy = ny + 0.5f
-                val dx = gx - a.x; val dy = gy - a.y
-                val dist = sqrt(dx * dx + dy * dy)
-                val step = 0.36f
-                if (dist <= step) {
-                    a.x = gx; a.y = gy
-                    a.path = a.path.drop(1)
-                    if (a.path.isEmpty()) { a.moving = false }
-                } else {
-                    a.x += dx / dist * step
-                    a.y += dy / dist * step
+                if (now >= a.pauseUntil) {
+                    val (nx, ny) = a.path.first()
+                    val gx = nx + 0.5f; val gy = ny + 0.5f
+                    val dx = gx - a.x; val dy = gy - a.y
+                    val dist = sqrt(dx * dx + dy * dy)
+                    val step = 0.36f * a.speedMul
+                    if (dist <= step) {
+                        a.x = gx; a.y = gy
+                        a.path = a.path.drop(1)
+                        if (a.path.isEmpty()) { a.moving = false }
+                        else if (Random.nextFloat() < 0.10f)
+                            a.pauseUntil = now + Random.nextLong(200, 550)  // mid-walk pause
+                    } else {
+                        a.x += dx / dist * step
+                        a.y += dy / dist * step
+                        // face travel direction (horizontal-dominant steps)
+                        if (kotlin.math.abs(dx) > kotlin.math.abs(dy) * 0.6f)
+                            a.dir = if (dx > 0) 1 else -1
+                    }
                 }
             } else {
                 a.moving = false
@@ -203,7 +226,7 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Where an agent should be for its current office status. */
     private fun targetFor(
-        oa: OfficeAgent, ordinal: Int, now: Long, a: ActorState,
+        oa: OfficeAgent, ordinal: Int, now: Long, a: ActorState, idleCount: Int,
     ): Pair<Pair<Int, Int>, Boolean> {
         // active summon overrides normal routing until it expires
         val g = gatherRoom
@@ -220,16 +243,48 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
                 seats[(oa.agent.id % seats.size).toInt()] to false
             }
             OfficeStatus.IDLE -> {
+                val homeSpots = OfficeMap.idleSpots(oa.homeRoom)
+                if (homeSpots.isEmpty()) return OfficeMap.boardGather.first() to false
+                // active ambient activity — hold the spot until it expires
+                if (a.act != IdleAct.NONE) {
+                    if (now < a.actUntil) {
+                        val list = OfficeMap.actSpots(a.act).ifEmpty { homeSpots }
+                        val target = list[a.actSpot % list.size]
+                        val cur = a.tx to a.ty
+                        return (if (cur == target || a.moving || a.path.isNotEmpty())
+                            cur else target) to false
+                    }
+                    a.act = IdleAct.NONE; a.actUntil = 0
+                }
+                // pick a new ambient activity every so often
+                if (now >= a.nextAct) {
+                    a.nextAct = now + Random.nextLong(4_000, 9_000)
+                    val roll = Random.nextFloat()
+                    val act = when {
+                        roll < 0.15f -> IdleAct.COFFEE
+                        roll < 0.27f -> IdleAct.SLEEP
+                        roll < 0.45f -> IdleAct.GAME
+                        roll < 0.58f -> IdleAct.READ
+                        roll < 0.68f -> IdleAct.STRETCH
+                        roll < 0.80f -> if (idleCount >= 2) IdleAct.CHAT else IdleAct.PHONE
+                        else -> IdleAct.PHONE
+                    }
+                    val spots = OfficeMap.actSpots(act).ifEmpty { homeSpots }
+                    a.act = act
+                    a.actUntil = now + Random.nextLong(14_000, 34_000)
+                    a.actSpot = if (act == IdleAct.CHAT)
+                        Random.nextInt(3) * 2 + (oa.agent.id % 2).toInt()
+                    else Random.nextInt(spots.size)
+                    return spots[a.actSpot % spots.size] to false
+                }
                 // gentle ambient wander inside the home room
-                val spots = OfficeMap.idleSpots(oa.homeRoom)
-                if (spots.isEmpty()) return OfficeMap.boardGather.first() to false
                 if (!a.moving && a.path.isEmpty() && now >= a.nextWander) {
                     a.nextWander = now + Random.nextLong(10_000, 25_000)
-                    val s = spots[Random.nextInt(spots.size)]
+                    val s = homeSpots[Random.nextInt(homeSpots.size)]
                     return s to false
                 }
                 val cur = a.tx to a.ty
-                if (cur in spots) cur to false else spots[0] to false
+                if (cur in homeSpots) cur to false else homeSpots[0] to false
             }
             OfficeStatus.OFFLINE -> {
                 val s = OfficeMap.slotFor(oa.homeRoom, ordinal)

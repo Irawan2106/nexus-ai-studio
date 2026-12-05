@@ -53,6 +53,9 @@ enum class Archetype(val label: String, val job: String) {
 
 enum class EventKind { INFO, ASSIGN, START, DONE, FAIL, BUILD, MSG, SYSTEM }
 
+/** Ambient idle activity — visual only, picked while an agent is IDLE. */
+enum class IdleAct { NONE, COFFEE, SLEEP, GAME, READ, STRETCH, CHAT, PHONE }
+
 data class OfficeEvent(
     val time: Long,
     val agentId: Long,

@@ -417,15 +417,26 @@ private fun DrawScope.drawAgents(
         val a = actors[oa.agent.id] ?: continue
         val pose = pickPose(oa, a, now, reducedMotion)
         val sprite = OfficeArt.agentSprite(oa.archetype, pose)
-        val left = (a.x * OfficeMap.TILE - 8).toInt()
+        // idle sway + facing flip keep sprites from looking pasted-on
+        val sway = if (!a.moving && !reducedMotion)
+            kotlin.math.round(kotlin.math.sin(now / 300.0) * 1.2).toInt() else 0
+        val left = (a.x * OfficeMap.TILE - 8).toInt() + sway
         val top = (a.y * OfficeMap.TILE + 8 - 22).toInt()
         val alpha = if (oa.status == OfficeStatus.OFFLINE) 0.4f else 1f
         // soft contact shadow grounds the sprite on the floor
         drawOval(color = Color.Black.copy(alpha = 0.35f * alpha),
             topLeft = Offset(left + 1f, top + 19f), size = Size(14f, 4f))
-        drawImage(sprite, dstOffset = IntOffset(left, top),
-            dstSize = IntSize(16, 22), alpha = alpha,
-            filterQuality = FilterQuality.None)
+        if (a.dir < 0) {
+            withTransform({ scale(-1f, 1f, pivot = Offset(left + 8f, 0f)) }) {
+                drawImage(sprite, dstOffset = IntOffset(left, top),
+                    dstSize = IntSize(16, 22), alpha = alpha,
+                    filterQuality = FilterQuality.None)
+            }
+        } else {
+            drawImage(sprite, dstOffset = IntOffset(left, top),
+                dstSize = IntSize(16, 22), alpha = alpha,
+                filterQuality = FilterQuality.None)
+        }
 
         // status pip above head
         val pipColor = officeStatusColor(oa.status)
@@ -492,6 +503,35 @@ private fun DrawScope.drawAgents(
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
                 style = Stroke(width = 1f))
             drawText(tm, text, topLeft = Offset(bx + 5f, by + 2.5f), style = style)
+        } else if (oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE) {
+            // ambient activity notification bubble
+            val (text, col) = actBubble(a.act, now)
+            val style = TextStyle(color = NexusColors.TextPrimary,
+                fontSize = (7.5f / s).sp)
+            val tw = tm.measure(text, style).size.width
+            val bw = (tw + 10f).coerceAtMost(120f); val bh = 12f
+            val bx = (a.x * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
+            val by = top - 30f
+            drawRoundRect(NexusColors.Surface.copy(alpha = 0.92f),
+                Offset(bx, by), Size(bw, bh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f))
+            drawRoundRect(col.copy(alpha = 0.8f), Offset(bx, by), Size(bw, bh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
+                style = Stroke(width = 1f))
+            drawText(tm, text, topLeft = Offset(bx + 5f, by + 2.5f), style = style)
+        }
+
+        // floating "z z z" while napping
+        if (a.act == IdleAct.SLEEP && !reducedMotion) {
+            val zs = TextStyle(color = Color(0xFF94A3B8), fontSize = (7f / s).sp,
+                fontWeight = FontWeight.Bold)
+            for (i in 0..2) {
+                val t = ((now / 500L + i * 2L) % 6L) / 6f
+                drawText(tm, "z",
+                    topLeft = Offset(a.x * OfficeMap.TILE + 8f + i * 3f,
+                        top - 4f - t * 18f),
+                    style = zs.copy(alpha = (1f - t) * 0.9f))
+            }
         }
     }
 }
@@ -516,8 +556,18 @@ private fun bubbleFor(
 private fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
                      reducedMotion: Boolean): OfficeArt.Pose {
     if (reducedMotion) {
+        if (a.moving) return OfficeArt.Pose.STAND
+        if (oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE)
+            return when (a.act) {
+                IdleAct.SLEEP -> OfficeArt.Pose.SLEEP
+                IdleAct.GAME -> OfficeArt.Pose.SIT_A
+                IdleAct.READ -> OfficeArt.Pose.READ
+                IdleAct.COFFEE -> OfficeArt.Pose.COFFEE
+                IdleAct.CHAT -> OfficeArt.Pose.TALK
+                IdleAct.PHONE -> OfficeArt.Pose.PHONE
+                else -> OfficeArt.Pose.STAND
+            }
         return when {
-            a.moving -> OfficeArt.Pose.STAND
             oa.status.isBusy -> if (a.sit) OfficeArt.Pose.SIT_A else OfficeArt.Pose.STAND
             oa.status == OfficeStatus.COMPLETED -> OfficeArt.Pose.CELEBRATE
             oa.status == OfficeStatus.FAILED -> OfficeArt.Pose.FAIL
@@ -525,12 +575,29 @@ private fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
         }
     }
     val frame = (now / 140L) % 2 == 0L
+    val actFrame = (now / 650L) % 2 == 0L
     return when {
         a.moving -> if (frame) OfficeArt.Pose.WALK_A else OfficeArt.Pose.WALK_B
         oa.status == OfficeStatus.COMPLETED -> OfficeArt.Pose.CELEBRATE
         oa.status == OfficeStatus.FAILED -> OfficeArt.Pose.FAIL
-        oa.status == OfficeStatus.IDLE || oa.status == OfficeStatus.OFFLINE ->
-            if ((now / 600L) % 2 == 0L) OfficeArt.Pose.IDLE_A else OfficeArt.Pose.IDLE_B
+        oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE -> when (a.act) {
+            IdleAct.SLEEP -> OfficeArt.Pose.SLEEP
+            IdleAct.GAME -> if (actFrame) OfficeArt.Pose.GAME else OfficeArt.Pose.TYPE_B
+            IdleAct.READ -> OfficeArt.Pose.READ
+            IdleAct.COFFEE -> if (actFrame) OfficeArt.Pose.COFFEE else OfficeArt.Pose.STAND
+            IdleAct.STRETCH -> if (actFrame) OfficeArt.Pose.STRETCH else OfficeArt.Pose.IDLE_B
+            IdleAct.CHAT -> OfficeArt.Pose.TALK
+            IdleAct.PHONE -> OfficeArt.Pose.PHONE
+            IdleAct.NONE -> OfficeArt.Pose.IDLE_A
+        }
+        oa.status == OfficeStatus.IDLE || oa.status == OfficeStatus.OFFLINE -> {
+            // idle life: breathe + occasional blink
+            when ((now / 550L) % 5L) {
+                4L -> OfficeArt.Pose.BLINK
+                0L, 2L -> OfficeArt.Pose.IDLE_A
+                else -> OfficeArt.Pose.IDLE_B
+            }
+        }
         oa.status == OfficeStatus.PLANNING || oa.status == OfficeStatus.THINKING ||
             oa.status == OfficeStatus.REVIEWING || oa.status == OfficeStatus.WAITING_FOR_APPROVAL ->
             OfficeArt.Pose.THINK
@@ -542,6 +609,22 @@ private fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
             } else if (frame) OfficeArt.Pose.IDLE_A else OfficeArt.Pose.IDLE_B
         }
     }
+}
+
+/** Notification bubble text+color for an ambient idle activity. */
+private fun actBubble(act: IdleAct, now: Long): Pair<String, Color> = when (act) {
+    IdleAct.COFFEE -> "☕ ngopi" to Color(0xFFFBBF24)
+    IdleAct.SLEEP -> "😴 zZz…" to Color(0xFF94A3B8)
+    IdleAct.GAME -> "🎮 main game" to Color(0xFFA78BFA)
+    IdleAct.READ -> "📖 baca-buku" to Color(0xFF34D399)
+    IdleAct.STRETCH -> "🧘 stretch" to Color(0xFF22D3EE)
+    IdleAct.CHAT -> when ((now / 6000L) % 3L) {
+        0L -> "💬 udah kelar?" to Color(0xFF60A5FA)
+        1L -> "💬 gas terus" to Color(0xFF60A5FA)
+        else -> "💬 review ya" to Color(0xFF60A5FA)
+    }
+    IdleAct.PHONE -> "📱 scroll bentar" to Color(0xFFFB7185)
+    IdleAct.NONE -> "…" to NexusColors.TextSecondary
 }
 
 private fun officeStatusColor(s: OfficeStatus): Color = when (s) {
