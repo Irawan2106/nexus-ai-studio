@@ -51,10 +51,14 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
     private val agentJobs = mutableMapOf<Long, Job>()
 
     init {
-        // If the process died mid-task, don't leave agents stuck on "working".
+        // If the process died mid-task, don't leave agents/tasks stuck.
         viewModelScope.launch {
             db.agents().agents().first().filter { it.status == "working" }.forEach {
                 db.agents().setStatus(it.id, "failed")
+            }
+            // tasks orphaned in "running" would consume maxParallel forever
+            db.tasks().runningTasks().forEach { t ->
+                db.tasks().updateTask(t.id, "pending", t.agentId, 0, t.result, 0, 0)
             }
         }
         viewModelScope.launch { importSeedFile() }

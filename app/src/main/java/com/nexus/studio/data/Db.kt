@@ -113,6 +113,7 @@ interface TaskDao {
     @Query("SELECT * FROM agent_tasks ORDER BY createdAt DESC") fun tasks(): Flow<List<AgentTask>>
     @Query("SELECT * FROM agent_tasks WHERE projectId=:projectId ORDER BY createdAt DESC") fun tasksFor(projectId: Long): Flow<List<AgentTask>>
     @Query("SELECT * FROM agent_tasks WHERE status IN ('pending','assigned','waiting')") suspend fun openTasks(): List<AgentTask>
+    @Query("SELECT * FROM agent_tasks WHERE status='running'") suspend fun runningTasks(): List<AgentTask>
     @Query("SELECT * FROM agent_tasks WHERE id=:id") suspend fun byId(id: Long): AgentTask?
 }
 
