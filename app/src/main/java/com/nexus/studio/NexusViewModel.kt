@@ -61,6 +61,16 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             db.tasks().runningTasks().forEach { t ->
                 db.tasks().updateTask(t.id, "pending", t.agentId, 0, t.result, 0, 0)
             }
+            // resume pipelines the dead process took down: dispatch pending
+            // tasks and restart build pollers for projects with recent builds
+            runReadyTasks()
+            db.projects().projects().first()
+                .filter { p -> p.repoFullName.isNotBlank() }
+                .forEach { p ->
+                    val recent = db.builds().builds(p.id).first()
+                        .any { System.currentTimeMillis() - it.createdAt < 2 * 3600_000L }
+                    if (recent) pollBuilds(p)
+                }
         }
         viewModelScope.launch { importSeedFile() }
     }
@@ -290,12 +300,17 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
     fun pollBuilds(project: NexusProject) = viewModelScope.launch {
         if (project.repoFullName.isBlank()) return@launch
         if (!pollingProjects.add(project.id)) return@launch
+        // build polling runs for hours — hold the foreground service so the
+        // process (and this poller) isn't killed while builds are in flight
+        Keeper.acquire(getApplication())
         try {
             val parts = project.repoFullName.split("/")
             val iso = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
+            var idleRounds = 0
             repeat(720) {
+                var sawActivity = false
                 // Discover runs not yet in the DB (e.g. triggered by git push).
                 try {
                     val arr = gh.api.runs(parts[0], parts[1], 10)
@@ -315,6 +330,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                                 htmlUrl = r.get("html_url")?.asString ?: "",
                             )
                             db.builds().insertBuild(rec)
+                            sawActivity = true
                             // Auto-fix only fresh failures — skip stale runs so an
                             // old failed build doesn't burn the fix budget on open.
                             val created = r.get("created_at")?.asString ?: ""
@@ -333,6 +349,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                             val status = run.s("status") ?: "queued"
                             val conclusion = run.s("conclusion") ?: ""
                             if (status == "completed" || b.status != status || b.conclusion != conclusion) {
+                                sawActivity = true
                                 db.builds().updateBuild(b.id, b.runId, b.runNumber, status, conclusion, b.htmlUrl,
                                     System.currentTimeMillis())
                                 if (status == "completed" && conclusion == "failure" && b.conclusion != "failure") {
@@ -344,9 +361,14 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                         } catch (_: Exception) { }
                     }
                 }
+                // stop early once nothing has changed for ~10 min — no point
+                // holding the foreground service (and battery) any longer
+                idleRounds = if (sawActivity) 0 else idleRounds + 1
+                if (idleRounds >= 60) break
                 delay(10000)
             }
         } finally {
+            Keeper.release(getApplication())
             pollingProjects.remove(project.id)
         }
     }
