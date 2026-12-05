@@ -1172,6 +1172,129 @@ object OfficeArt {
         }
     }
 
+    // ================= ISOMETRIC MAP RENDER =================
+    // 2:1 diamond projection. All coords passed to isoX/isoY are tile-space
+    // "center" coords (tile index + 0.5, or actor float pos).
+
+    const val ISO_OX = 360f
+    const val ISO_OY = 20f
+    const val ISO_W = 880
+    const val ISO_H = 464
+    const val ITW = 8          // half diamond width (px)
+    const val ITH = 4          // half diamond height (px)
+    const val IWH = 12         // wall prism height (px)
+
+    fun isoX(tx: Float, ty: Float) = ISO_OX + (tx - ty) * ITW
+    fun isoY(tx: Float, ty: Float) = ISO_OY + (tx + ty) * ITH
+
+    private val ISO_VOID = 0xFF0B0A08.toInt()
+    private val ISO_WALL_TOP = 0xFFB99B77.toInt()
+    private val ISO_WALL_L = 0xFF7A6142.toInt()
+    private val ISO_WALL_R = 0xFF96744F.toInt()
+    private val ISO_DOOR = 0xFF4A3826.toInt()
+
+    /** Whole HQ pre-rendered as an isometric diorama: floor diamonds,
+     *  extruded wall prisms, rugs/neon as tinted diamonds. Furniture and
+     *  agents are drawn per-frame as billboards (y-sorted by depth). */
+    fun renderMapIso(): ImageBitmap = bmp("map_iso_v1", ISO_W, ISO_H) { px ->
+        px.rect(0, 0, ISO_W, ISO_H, ISO_VOID)
+        data class T(val x: Int, val y: Int, val t: Int)
+        val tiles = ArrayList<T>(OfficeMap.W * OfficeMap.H / 2)
+        for (y in 0 until OfficeMap.H) for (x in 0 until OfficeMap.W) {
+            val t = OfficeMap.tile[OfficeMap.idx(x, y)]
+            if (t != OfficeMap.VOID) tiles += T(x, y, t)
+        }
+        tiles.sortBy { (it.x + it.y) * 128 + it.x }
+        for (tl in tiles) drawIsoTile(px, tl.x, tl.y, tl.t)
+        // rugs + neon strips become tinted floor diamonds
+        for (f in OfficeMap.furniture) {
+            if (f.kind != OfficeMap.FurnKind.RUG &&
+                f.kind != OfficeMap.FurnKind.NEON) continue
+            val room = OfficeMap.room(f.room)
+            val col = when (f.kind) {
+                OfficeMap.FurnKind.NEON -> (room?.accent ?: 0xFF7DD3FC.toInt())
+                else -> blend(room?.accent ?: 0xFF888888.toInt(),
+                    room?.floor ?: 0xFF333333.toInt(), 0.55f)
+            }
+            for (yy in f.y until f.y + f.h) for (xx in f.x until f.x + f.w) {
+                if (OfficeMap.tileAt(xx, yy) != OfficeMap.FLOOR &&
+                    OfficeMap.tileAt(xx, yy) != OfficeMap.DOOR) continue
+                val cx = isoX(xx + 0.5f, yy + 0.5f); val cy = isoY(xx + 0.5f, yy + 0.5f)
+                fillPoly(px, listOf(
+                    cx to (cy - ITH + 1f), (cx + ITW - 1f) to cy,
+                    cx to (cy + ITH - 1f), (cx - ITW + 1f) to cy), col)
+            }
+        }
+    }
+
+    private fun drawIsoTile(px: Px, x: Int, y: Int, t: Int) {
+        val room = OfficeMap.roomAt(x, y)
+        val cx = isoX(x + 0.5f, y + 0.5f); val cy = isoY(x + 0.5f, y + 0.5f)
+        val base = room?.floor ?: CORRIDOR
+        val alt = room?.floorAlt ?: CORRIDOR_ALT
+        val col = if ((x + y) % 2 == 0) base else alt
+        // floor diamond
+        fillPoly(px, listOf(
+            cx to (cy - ITH), (cx + ITW) to cy,
+            cx to (cy + ITH), (cx - ITW) to cy), col)
+        // subtle inner facet for texture
+        fillPoly(px, listOf(
+            cx to (cy - ITH + 2f), (cx + ITW - 2f) to cy,
+            cx to (cy + ITH - 2f), (cx - ITW + 2f) to cy),
+            blend(col, 0xFFFFFFFF.toInt(), 0.05f))
+        when (t) {
+            OfficeMap.DOOR -> {
+                fillPoly(px, listOf(
+                    cx to (cy - ITH + 1f), (cx + ITW - 3f) to cy,
+                    cx to (cy + ITH - 1f), (cx - ITW + 3f) to cy), ISO_DOOR)
+            }
+            OfficeMap.WALL -> {
+                val top = cy - IWH
+                // right face (SE)
+                fillPoly(px, listOf(
+                    cx to (top + ITH), (cx + ITW) to top,
+                    (cx + ITW) to cy, cx to (cy + ITH)), ISO_WALL_R)
+                // left face (SW)
+                fillPoly(px, listOf(
+                    (cx - ITW) to top, cx to (top + ITH),
+                    cx to (cy + ITH), (cx - ITW) to cy), ISO_WALL_L)
+                // top face
+                fillPoly(px, listOf(
+                    cx to (top - ITH), (cx + ITW) to top,
+                    cx to (top + ITH), (cx - ITW) to top), ISO_WALL_TOP)
+                // top edge highlight
+                fillPoly(px, listOf(
+                    cx to (top - ITH + 1f), (cx + ITW - 1f) to (top + 1f),
+                    cx to (top + ITH - 1f), (cx - ITW + 1f) to (top + 1f)),
+                    blend(ISO_WALL_TOP, 0xFFFFFFFF.toInt(), 0.18f))
+            }
+        }
+    }
+
+    /** Scanline polygon fill (convex quads/diamonds). */
+    private fun fillPoly(px: Px, pts: List<Pair<Float, Float>>, c: Int) {
+        if (pts.size < 3) return
+        val y0 = pts.minOf { it.second }.toInt().coerceAtLeast(0)
+        val y1 = pts.maxOf { it.second }.toInt().coerceAtMost(px.h - 1)
+        for (yy in y0..y1) {
+            val yc = yy + 0.5f
+            val xs = ArrayList<Float>(6)
+            for (i in pts.indices) {
+                val (ax, ay) = pts[i]; val (bx, by) = pts[(i + 1) % pts.size]
+                if ((ay <= yc && by > yc) || (by <= yc && ay > yc))
+                    xs += ax + (yc - ay) * (bx - ax) / (by - ay)
+            }
+            xs.sort()
+            var k = 0
+            while (k + 1 < xs.size) {
+                val xa = xs[k].toInt().coerceIn(0, px.w)
+                val xb = xs[k + 1].toInt().coerceIn(0, px.w)
+                for (xx in xa until xb) px.set(xx, yy, c)
+                k += 2
+            }
+        }
+    }
+
     private fun blit(dst: Px, src: ImageBitmap, dx: Int, dy: Int,
                      srcH: Int = src.height) {
         val bmp = bitmapOf(src) ?: return

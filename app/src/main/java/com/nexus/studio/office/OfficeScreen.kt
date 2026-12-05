@@ -424,8 +424,8 @@ private fun OfficeBarButton(label: String, icon: androidx.compose.ui.graphics.ve
 
 // ================= MAP =================
 
-private val MAP_W = OfficeMap.W * OfficeMap.TILE   // 896
-private val MAP_H = OfficeMap.H * OfficeMap.TILE   // 576
+private val MAP_W = OfficeArt.ISO_W   // isometric diorama pixel size
+private val MAP_H = OfficeArt.ISO_H
 
 @Composable
 private fun OfficeMapView(
@@ -443,8 +443,8 @@ private fun OfficeMapView(
     onInspect: (InspectTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val mapImg = remember { OfficeArt.renderMap() }
-    val mapFull = remember { OfficeArt.renderMapFull() }
+    val mapImg = remember { OfficeArt.renderMapIso() }
+    val mapFull = remember { OfficeArt.renderMapIso() }
     val tm = rememberTextMeasurer()
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     var camScale by remember { mutableFloatStateOf(initialZoom) }
@@ -468,8 +468,8 @@ private fun OfficeMapView(
         val fit = min(viewSize.width / MAP_W.toFloat(),
             viewSize.height / MAP_H.toFloat())
         val s = fit * camScale
-        camOffset = Offset(s * (MAP_W / 2f - (a.x * OfficeMap.TILE + 8f)),
-            s * (MAP_H / 2f - (a.y * OfficeMap.TILE + 8f)))
+        val wx = OfficeArt.isoX(a.x, a.y); val wy = OfficeArt.isoY(a.x, a.y)
+        camOffset = Offset(s * (MAP_W / 2f - wx), s * (MAP_H / 2f - wy))
     }
 
     // focus camera on the inspected room's center (once per selection)
@@ -480,7 +480,8 @@ private fun OfficeMapView(
         val fit = min(viewSize.width / MAP_W.toFloat(),
             viewSize.height / MAP_H.toFloat())
         val s = fit * camScale
-        val wx = (r.cx + 0.5f) * OfficeMap.TILE; val wy = (r.cy + 0.5f) * OfficeMap.TILE
+        val wx = OfficeArt.isoX(r.cx + 0.5f, r.cy + 0.5f)
+        val wy = OfficeArt.isoY(r.cx + 0.5f, r.cy + 0.5f)
         camOffset = Offset(s * (MAP_W / 2f - wx), s * (MAP_H / 2f - wy))
     }
 
@@ -590,8 +591,9 @@ private fun DrawScope.drawRoomLabels(tm: androidx.compose.ui.text.TextMeasurer,
     for (r in OfficeMap.rooms) {
         val label = r.name
         val wpx = tm.measure(label, style).size.width
+        val px = OfficeArt.isoX(r.cx + 0.5f, r.cy + 0.5f)
         drawText(tm, label,
-            topLeft = Offset(r.cx * OfficeMap.TILE - wpx / 2f, r.innerY * OfficeMap.TILE + 2f),
+            topLeft = Offset(px - wpx / 2f, OfficeArt.isoY(r.cx + 0.5f, r.cy + 0.5f) - 6f),
             style = style)
     }
 }
@@ -603,19 +605,20 @@ private fun DrawScope.drawLights(now: Long, reducedMotion: Boolean) {
         val flicker = if (reducedMotion) 1f else
             0.92f + 0.08f * kotlin.math.sin(now / 700f + l.x)
         val c = Color(l.color)
-        val r = l.radius * OfficeMap.TILE
+        val px = OfficeArt.isoX(l.x, l.y); val py = OfficeArt.isoY(l.x, l.y)
+        val r = l.radius * 9f
         drawCircle(
             brush = Brush.radialGradient(
                 colors = listOf(c.copy(alpha = 0.16f * flicker), Color.Transparent),
-                center = Offset(l.x * OfficeMap.TILE, l.y * OfficeMap.TILE),
+                center = Offset(px, py),
                 radius = r,
             ),
             radius = r,
-            center = Offset(l.x * OfficeMap.TILE, l.y * OfficeMap.TILE),
+            center = Offset(px, py),
         )
         // small bright bulb core at each fixture point
         drawCircle(c.copy(alpha = 0.5f * flicker), radius = 2.2f,
-            center = Offset(l.x * OfficeMap.TILE, l.y * OfficeMap.TILE))
+            center = Offset(px, py))
     }
 }
 
@@ -663,8 +666,10 @@ private fun DrawScope.drawPlanBoard(
     title: String, rows: List<PlanRow>, s: Float,
 ) {
     val w = 7.0f * OfficeMap.TILE
-    val x0 = OfficeMap.boardPos.first * OfficeMap.TILE - w / 2f
-    val y0 = 15.02f * OfficeMap.TILE
+    val bx = OfficeArt.isoX(OfficeMap.boardPos.first, OfficeMap.boardPos.second)
+    val by = OfficeArt.isoY(OfficeMap.boardPos.first, OfficeMap.boardPos.second)
+    val x0 = bx - w / 2f
+    val y0 = by - 26f
     val shown = rows.take(6)
     val rowH = 8.5f
     val h = 11f + shown.size * rowH + 3f
@@ -707,8 +712,8 @@ private fun DrawScope.drawApkAlert(
 ) {
     val mon = OfficeMap.furniture.firstOrNull {
         it.kind == OfficeMap.FurnKind.SCREEN && it.room == "exec" } ?: return
-    val cx = (mon.x + mon.w / 2f) * OfficeMap.TILE
-    val cy = mon.y * OfficeMap.TILE - 10f
+    val cx = OfficeArt.isoX(mon.x + mon.w / 2f, mon.y + mon.h / 2f)
+    val cy = OfficeArt.isoY(mon.x + mon.w / 2f, mon.y + mon.h / 2f) - 18f
     val pulse = 1f + 0.14f * kotlin.math.sin(now / 280.0).toFloat()
     val r = 10f * pulse
     drawCircle(NexusColors.Primary.copy(alpha = 0.22f), radius = r * 1.9f,
@@ -740,10 +745,10 @@ private fun DrawScope.drawConnectors(
         if (e.kind != EventKind.ASSIGN && e.kind != EventKind.START &&
             e.kind != EventKind.DONE && e.kind != EventKind.FAIL) continue
         val a = actors[e.agentId] ?: continue
-        val x1 = OfficeMap.boardPos.first * OfficeMap.TILE
-        val y1 = OfficeMap.boardPos.second * OfficeMap.TILE
-        val x2 = a.x * OfficeMap.TILE
-        val y2 = a.y * OfficeMap.TILE + 8f
+        val x1 = OfficeArt.isoX(OfficeMap.boardPos.first, OfficeMap.boardPos.second)
+        val y1 = OfficeArt.isoY(OfficeMap.boardPos.first, OfficeMap.boardPos.second) - 8f
+        val x2 = OfficeArt.isoX(a.x, a.y)
+        val y2 = OfficeArt.isoY(a.x, a.y) - 8f
         val t = (age / 2600f).coerceIn(0f, 1f)
         val alpha = (1f - t) * 0.8f
         val color = when (e.kind) {
@@ -766,13 +771,14 @@ private data class AgentDraw(
     val rx: Float, val ry: Float,
     val pose: OfficeArt.Pose,
     val left: Int, val top: Int, val alpha: Float,
+    val cx: Float,   // iso screen x of the agent's feet (for overlays)
 )
 
-/** Depth key for the y-sorted world pass: furniture sorts by footprint
- *  bottom edge, agents by foot position. */
+/** Depth key for the iso y-sorted world pass: back-to-front by tile
+ *  depth (x+y of the footprint's south-east extent). */
 private fun Any.worldDepth(): Float = when (this) {
-    is OfficeMap.Furniture -> (y + h) * OfficeMap.TILE.toFloat()
-    is AgentDraw -> ry * OfficeMap.TILE + 8f
+    is OfficeMap.Furniture -> (x + y + w + h).toFloat()
+    is AgentDraw -> rx + ry
     else -> 0f
 }
 
@@ -794,10 +800,12 @@ private fun DrawScope.drawAgents(
         // idle sway keeps sprites from looking pasted-on
         val sway = if (!a.moving && !reducedMotion)
             kotlin.math.round(kotlin.math.sin(now / 300.0) * 1.2).toInt() else 0
-        val left = (rx * OfficeMap.TILE - 8).toInt() + sway
-        val top = (ry * OfficeMap.TILE + 8 - OfficeArt.AGENT_H).toInt()
+        val ax = OfficeArt.isoX(rx, ry) + sway
+        val ay = OfficeArt.isoY(rx, ry)
+        val left = (ax - OfficeArt.AGENT_W / 2f).toInt()
+        val top = (ay - OfficeArt.AGENT_H + 3f).toInt()
         val alpha = if (oa.status == OfficeStatus.OFFLINE) 0.4f else 1f
-        AgentDraw(oa, a, rx, ry, pose, left, top, alpha)
+        AgentDraw(oa, a, rx, ry, pose, left, top, alpha, ax)
     }
 
     // ---- pass 2: one y-sorted world — furniture and agents share a single
@@ -809,9 +817,14 @@ private fun DrawScope.drawAgents(
     for (it in world) when (it) {
         is OfficeMap.Furniture -> {
             val pad = OfficeArt.spritePad(it)
-            drawImage(OfficeArt.furnitureSprite(it),
-                dstOffset = IntOffset(it.x * OfficeMap.TILE, it.y * OfficeMap.TILE - pad),
-                dstSize = IntSize(it.w * OfficeMap.TILE, it.h * OfficeMap.TILE + pad),
+            val img = OfficeArt.furnitureSprite(it)
+            // billboard anchored at the footprint center, bottom at floor
+            val ax = OfficeArt.isoX(it.x + it.w / 2f, it.y + it.h / 2f)
+            val ay = OfficeArt.isoY(it.x + it.w / 2f, it.y + it.h / 2f)
+            drawImage(img,
+                dstOffset = IntOffset(
+                    (ax - img.width / 2f).toInt(),
+                    (ay - img.height + it.h * 2f).toInt()),
                 filterQuality = FilterQuality.None)
         }
         is AgentDraw -> {
@@ -819,7 +832,7 @@ private fun DrawScope.drawAgents(
                 dir = it.a.dir, seed = it.oa.agent.id)
             // soft contact shadow grounds the sprite on the floor
             drawOval(color = Color.Black.copy(alpha = 0.35f * it.alpha),
-                topLeft = Offset(it.left + 1f, it.top + OfficeArt.AGENT_H - 4f),
+                topLeft = Offset(it.cx - 7f, it.top + OfficeArt.AGENT_H - 7f),
                 size = Size(14f, 4f))
             drawImage(sprite, dstOffset = IntOffset(it.left, it.top),
                 dstSize = IntSize(OfficeArt.AGENT_W, OfficeArt.AGENT_H),
@@ -854,7 +867,7 @@ private fun DrawScope.drawAgentOverlay(
                         else NexusColors.TextPrimary,
                 fontSize = (8f / s).sp, fontWeight = FontWeight.Medium)
             val tw = tm.measure(label, style).size.width
-            val lx = rx * OfficeMap.TILE - tw / 2f
+            val lx = d.cx - tw / 2f
             val ly = top - 13f
             drawRoundRect(NexusColors.Surface.copy(alpha = 0.85f),
                 Offset(lx - 3f, ly - 1f), Size(tw + 6f, 11f),
@@ -869,7 +882,7 @@ private fun DrawScope.drawAgentOverlay(
                 else kotlin.math.round(kotlin.math.sin(now / 180.0) * 1.5).toFloat()
             val eStyle = TextStyle(fontSize = (12f / s).sp)
             val ew = tm.measure(emote.first, eStyle).size.width
-            val ex = rx * OfficeMap.TILE - ew / 2f
+            val ex = d.cx - ew / 2f
             val ey = top - 46f + bob
             drawRoundRect(Color.Black.copy(alpha = 0.45f),
                 Offset(ex - 2f, ey - 2f), Size(ew + 4f, 13f),
@@ -886,7 +899,7 @@ private fun DrawScope.drawAgentOverlay(
                 fontSize = (7.5f / s).sp)
             val tw = tm.measure(text, style).size.width
             val bw = tw + 10f; val bh = 12f
-            val bx = (rx * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
+            val bx = (d.cx - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
             val by = top - 30f
             drawRoundRect(color.copy(alpha = 0.95f), Offset(bx, by), Size(bw, bh),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f))
@@ -911,7 +924,7 @@ private fun DrawScope.drawAgentOverlay(
             }
             val tw = tm.measure(text, style).size.width
             val bw = (tw + 10f).coerceAtMost(120f); val bh = 12f
-            val bx = (rx * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
+            val bx = (d.cx - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
             val by = top - 30f
             val col = officeStatusColor(oa.status)
             drawRoundRect(NexusColors.Surface.copy(alpha = 0.92f),
@@ -928,7 +941,7 @@ private fun DrawScope.drawAgentOverlay(
                 fontSize = (7.5f / s).sp)
             val tw = tm.measure(line, style).size.width
             val bw = (tw + 10f).coerceAtMost(130f); val bh = 12f
-            val bx = (rx * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
+            val bx = (d.cx - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
             val by = top - 30f
             drawRoundRect(NexusColors.Surface.copy(alpha = 0.92f),
                 Offset(bx, by), Size(bw, bh),
@@ -946,7 +959,7 @@ private fun DrawScope.drawAgentOverlay(
                 fontSize = (7.5f / s).sp)
             val tw = tm.measure(text, style).size.width
             val bw = (tw + 10f).coerceAtMost(120f); val bh = 12f
-            val bx = (rx * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
+            val bx = (d.cx - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
             val by = top - 30f
             drawRoundRect(NexusColors.Surface.copy(alpha = 0.92f),
                 Offset(bx, by), Size(bw, bh),
@@ -964,7 +977,7 @@ private fun DrawScope.drawAgentOverlay(
             for (i in 0..2) {
                 val t = ((now / 500L + i * 2L) % 6L) / 6f
                 drawText(tm, "z",
-                    topLeft = Offset(rx * OfficeMap.TILE + 8f + i * 3f,
+                    topLeft = Offset(d.cx + 8f + i * 3f,
                         top - 4f - t * 18f),
                     style = zs.copy(color = Color(0xFF94A3B8).copy(alpha = (1f - t) * 0.9f)))
             }
@@ -1102,10 +1115,11 @@ private fun hitAgent(
     var best: OfficeAgent? = null; var bestD = Float.MAX_VALUE
     for (oa in agents) {
         val a = actors[oa.agent.id] ?: continue
-        val left = a.x * OfficeMap.TILE - 8
-        val top = a.y * OfficeMap.TILE + 8 - OfficeArt.AGENT_H
-        if (wx in left..left + 16 && wy in top..top + OfficeArt.AGENT_H) {
-            val d = (wx - (left + 8)) * (wx - (left + 8)) + (wy - (top + 11)) * (wy - (top + 11))
+        val ax = OfficeArt.isoX(a.x, a.y)
+        val ay = OfficeArt.isoY(a.x, a.y)
+        // sprite stands ~24px above the feet anchor
+        if (wx in (ax - 9f)..(ax + 9f) && wy in (ay - OfficeArt.AGENT_H - 2f)..(ay + 4f)) {
+            val d = (wx - ax) * (wx - ax) + (wy - (ay - 12f)) * (wy - (ay - 12f))
             if (d < bestD) { bestD = d; best = oa }
         }
     }
@@ -1133,18 +1147,27 @@ private fun worldTap(
     return ((tap.x - baseX) / s) to ((tap.y - baseY) / s)
 }
 
-/** Furniture first (smallest sprite wins), then room floor / plaza. */
+/** Inverse iso projection: world px → tile coords. */
+private fun isoToTile(wx: Float, wy: Float): Pair<Float, Float> {
+    val u = (wx - OfficeArt.ISO_OX) / OfficeArt.ITW      // tx - ty
+    val v = (wy - OfficeArt.ISO_OY) / OfficeArt.ITH      // tx + ty
+    return ((u + v) / 2f) to ((v - u) / 2f)
+}
+
+/** Furniture first (smallest footprint wins), then room floor / plaza. */
 private fun hitObject(wx: Float, wy: Float): InspectTarget? {
+    val (fx, fy) = isoToTile(wx, wy)
     var best: OfficeMap.Furniture? = null; var bestArea = Int.MAX_VALUE
     for (f in OfficeMap.furniture) {
-        if (wx >= f.x * 16f && wx < (f.x + f.w) * 16f &&
-            wy >= f.y * 16f && wy < (f.y + f.h) * 16f) {
+        // generous hitbox: footprint expanded ~0.6 tile for billboard sprites
+        if (fx >= f.x - 0.6f && fx < f.x + f.w + 0.6f &&
+            fy >= f.y - 0.6f && fy < f.y + f.h + 0.6f) {
             val area = f.w * f.h
             if (area < bestArea) { bestArea = area; best = f }
         }
     }
     if (best != null) return InspectTarget.Furniture(best)
-    val tx = (wx / OfficeMap.TILE).toInt(); val ty = (wy / OfficeMap.TILE).toInt()
+    val tx = fx.toInt(); val ty = fy.toInt()
     OfficeMap.roomAt(tx, ty)?.let { return InspectTarget.Room(it) }
     if (OfficeMap.isPlaza(tx, ty)) return InspectTarget.Room(null)
     return null
