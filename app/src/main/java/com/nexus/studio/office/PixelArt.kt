@@ -1205,6 +1205,23 @@ object OfficeArt {
             if (t != OfficeMap.VOID) tiles += T(x, y, t)
         }
         tiles.sortBy { (it.x + it.y) * 128 + it.x }
+        // lawn fringe: void tiles touching the campus become grass
+        for (y in 0 until OfficeMap.H) for (x in 0 until OfficeMap.W) {
+            if (OfficeMap.tile[OfficeMap.idx(x, y)] != OfficeMap.VOID) continue
+            var near = false
+            // 4-dir neighbor check
+            for ((nx, ny) in listOf(x + 1 to y, x - 1 to y, x to y + 1, x to y - 1)) {
+                if (OfficeMap.inBounds(nx, ny) &&
+                    OfficeMap.tile[OfficeMap.idx(nx, ny)] != OfficeMap.VOID) { near = true; break }
+            }
+            if (!near) continue
+            val cx = isoX(x + 0.5f, y + 0.5f); val cy = isoY(x + 0.5f, y + 0.5f)
+            val g1 = 0xFF33511E.toInt(); val g2 = 0xFF2A4419.toInt()
+            fillPoly(px, listOf(
+                cx to (cy - ITH), (cx + ITW) to cy,
+                cx to (cy + ITH), (cx - ITW) to cy),
+                if ((x + y) % 2 == 0) g1 else g2)
+        }
         for (tl in tiles) drawIsoTile(px, tl.x, tl.y, tl.t)
         // rugs + neon strips become tinted floor diamonds
         for (f in OfficeMap.furniture) {
