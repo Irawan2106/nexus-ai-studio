@@ -480,7 +480,7 @@ private fun DrawScope.drawLights(now: Long, reducedMotion: Boolean) {
     for (l in OfficeMap.lights) {
         // subtle flicker keeps the office feeling alive (skipped in reduced motion)
         val flicker = if (reducedMotion) 1f else
-            0.92f + 0.08f * kotlin.math.sin(now / 700.0 + l.x)
+            0.92f + 0.08f * kotlin.math.sin(now / 700f + l.x)
         val c = Color(l.color)
         val r = l.radius * OfficeMap.TILE
         drawCircle(
