@@ -513,23 +513,30 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         val agents = db.agents().agents().first().filter { it.enabled }
         if (agents.isEmpty()) { say("Belum ada agent aktif — tambahkan agent dulu"); return@launch }
         var running = db.tasks().openTasks().count { it.status == "running" }
+        val busyAgents = mutableSetOf<Long>()
         for (t in db.tasks().openTasks().sortedBy { it.priority }) {
             if (running >= maxParallel) break
             if (t.status == "running") { running++; continue }
+            // unassigned tasks wait for self-assign / manual assignment —
+            // never let a dispatcher steal them mid-planning
+            if (t.agentId == 0L) continue
             if (!depsDone(t)) { db.tasks().updateProgress(t.id, "waiting", t.progress); continue }
-            val agent = agents.firstOrNull { it.id == t.agentId && it.status != "working" }
-                ?: agents.firstOrNull { it.status != "working" }
-                ?: continue
-            if (agent.id != t.agentId && t.agentId != 0L) continue // keep manual assignment strict
+            val agent = agents.firstOrNull {
+                it.id == t.agentId && it.id !in busyAgents && it.status != "working"
+            } ?: continue
             launchTask(t.id, agent.id)
+            busyAgents += agent.id
             running++
         }
     }
 
     private suspend fun depsDone(t: AgentTask): Boolean {
-        if (t.dependsOn.isBlank()) return true
-        return t.dependsOn.split(',').all { dep ->
-            val d = dep.trim().toLongOrNull() ?: return@all true
+        // self-references are ignored — a task can never depend on itself
+        val deps = t.dependsOn.split(',').map { it.trim() }
+            .filter { it.isNotBlank() && it.toLongOrNull() != t.id }
+        if (deps.isEmpty()) return true
+        return deps.all { dep ->
+            val d = dep.toLongOrNull() ?: return@all true
             db.tasks().byId(d)?.status == "completed"
         }
     }
@@ -960,7 +967,8 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
                 val depIds = deps.mapNotNull { el ->
                     el.takeIf { it.isJsonPrimitive }?.asInt?.takeIf { it in newIds.indices }
                         ?.let { newIds[it] }
-                }.joinToString(",")
+                }.filter { it != newIds[i] }   // never self-depend (deadlock)
+                    .joinToString(",")
                 if (depIds.isNotBlank()) db.tasks().setDependsOn(newIds[i], depIds)
             }
             // Every generated task waits for the contract task.
@@ -973,10 +981,16 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
                 }
             }
             if (selfAssign && newIds.isNotEmpty()) {
-                selfAssignTasks(all, newIds, plannedRoles, request,
-                    project?.name ?: "")
+                try {
+                    selfAssignTasks(all, newIds, plannedRoles, request,
+                        project?.name ?: "")
+                } catch (e: Exception) {
+                    say("Self-assign gagal: ${e.message?.take(60)} — fallback role")
+                }
             }
-            say("Auto-plan: ${arr.size() + if (contractId != 0L) 1 else 0} task dibuat — tap 'Run ready' untuk eksekusi")
+            // dispatch whatever is ready now that planning+assignment settled
+            runReadyTasks()
+            say("Auto-plan: ${arr.size() + if (contractId != 0L) 1 else 0} task dibuat — eksekusi dimulai")
         } catch (e: Exception) {
             say("Auto-plan gagal: ${e.message}")
         } finally { _busy.value = "" }
@@ -996,6 +1010,7 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
         val listTxt = tasks.mapIndexed { i, t ->
             "${i}. ${t.title} — ${t.description.take(90)}"
         }.joinToString("\n")
+        try {
         val claims = kotlinx.coroutines.coroutineScope {
             all.filter { it.enabled }.map { a ->
                 async {
@@ -1054,6 +1069,20 @@ You are ${a.name} (role: ${a.role.ifBlank { "agent" }}). Pick 1-2 task numbers t
                 ?: all.firstOrNull { it.enabled } ?: continue
             db.tasks().updateTask(t.id, cur.status, assignee.id, cur.progress,
                 cur.result, cur.startedAt, cur.completedAt)
+        }
+        if (taken.isEmpty())
+            say("Self-assign: tidak ada agent yang claim — task dibagi by role")
+        } catch (e: Exception) {
+            // last-resort: role-assign anything still unclaimed
+            for ((i, t) in tasks.withIndex()) {
+                val cur = db.tasks().byId(t.id) ?: continue
+                if (cur.agentId != 0L) continue
+                val role = plannedRoles.getOrElse(i) { "backend" }
+                val assignee = all.firstOrNull { it.role == role && it.enabled }
+                    ?: all.firstOrNull { it.enabled } ?: continue
+                db.tasks().updateTask(t.id, cur.status, assignee.id, cur.progress,
+                    cur.result, cur.startedAt, cur.completedAt)
+            }
         }
     }
 }
