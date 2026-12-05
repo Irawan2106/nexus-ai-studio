@@ -87,6 +87,7 @@ import com.nexus.studio.ui.NexusStatusIndicator
 import com.nexus.studio.ui.NexusSectionHeader
 import com.nexus.studio.ui.NexusProgressBar
 import com.nexus.studio.ui.nexusStatus
+import com.nexus.studio.ui.modelLabel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -1317,7 +1318,7 @@ private fun AgentDetailSheet(
             Spacer(Modifier.height(12.dp))
             Text(a.name, style = MaterialTheme.typography.titleMedium,
                 color = NexusColors.TextPrimary)
-            Text("${providerOf(a.baseUrl)} · ${a.model.ifBlank { "default model" }}" +
+            Text("${providerOf(a.baseUrl)} · ${modelLabel(a.model)}" +
                 (a.role.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
                 style = MaterialTheme.typography.bodySmall,
                 color = NexusColors.TextSecondary)
@@ -1508,7 +1509,7 @@ private fun OfficeCommandDialog(vm: NexusViewModel, ovm: OfficeViewModel,
                         ovm.startMeeting(req) { transcript ->
                             val enriched = req + if (transcript.isBlank()) ""
                                 else "\n\n--- HASIL DISKUSI TIM ---\n$transcript"
-                            vm.autoPlan(boss.id, enriched)
+                            vm.autoPlan(boss.id, enriched, selfAssign = true)
                             vm.runReadyTasks()
                         }
                     }

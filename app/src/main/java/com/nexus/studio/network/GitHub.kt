@@ -147,6 +147,43 @@ interface AgentApi {
         @Header("Authorization") auth: String,
         @Body body: JsonObject,
     ): JsonObject
+
+    @GET
+    suspend fun models(
+        @Url url: String,
+        @Header("Authorization") auth: String,
+    ): JsonObject
+}
+
+/** Free/cheap fallback models per provider host — used when the configured
+ *  model is unavailable or its quota/credits run out. */
+private fun freeModelsFor(baseUrl: String): List<String> {
+    val u = baseUrl.lowercase()
+    return when {
+        u.contains("openrouter") -> listOf(
+            "meta-llama/llama-3.3-70b-instruct:free",
+            "deepseek/deepseek-chat-v3-0324:free",
+            "google/gemini-2.0-flash-exp:free")
+        u.contains("groq") -> listOf(
+            "llama-3.3-70b-versatile", "openai/gpt-oss-120b", "llama-3.1-8b-instant")
+        u.contains("generativelanguage") -> listOf(
+            "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.5-flash")
+        u.contains("x.ai") -> listOf("grok-3-mini", "grok-2-latest")
+        u.contains("openai.com") -> listOf("gpt-4.1-mini", "gpt-4o-mini")
+        u.contains("localhost") || u.contains("127.0.0.1") -> emptyList()
+        else -> listOf("gpt-4o-mini")
+    }
+}
+
+private fun isModelOrQuotaError(e: Exception): Boolean {
+    val he = e as? retrofit2.HttpException
+    if (he != null && (he.code() == 402 || he.code() == 429)) return true
+    val msg = (e.message ?: "") + " " + (he?.response()?.errorBody()?.string() ?: "")
+    val l = msg.lowercase()
+    return l.contains("quota") || l.contains("rate limit") || l.contains("insufficient") ||
+        l.contains("credit") || l.contains("billing") ||
+        (l.contains("model") &&
+            (l.contains("not found") || l.contains("does not exist") || l.contains("unavailable")))
 }
 
 class AgentClient {
@@ -162,7 +199,43 @@ class AgentClient {
         .build()
         .create(AgentApi::class.java)
 
+    /** Fetch the model list an OpenAI-compatible endpoint advertises (GET /models). */
+    suspend fun listModels(baseUrl: String, apiKey: String): List<String> {
+        var normalized = baseUrl.trim().trimEnd('/')
+        if (!normalized.startsWith("http")) normalized = "https://$normalized"
+        val auth = if (apiKey.isNotBlank()) "Bearer $apiKey" else ""
+        val resp = api.models("$normalized/models", auth)
+        val data = resp.getAsJsonArray("data") ?: return emptyList()
+        return (0 until data.size()).mapNotNull {
+            data.get(it).asJsonObject.get("id")?.asString
+        }.distinct().sorted()
+    }
+
+    /**
+     * Chat completion. `model == "auto"` picks the provider's free model;
+     * otherwise the configured model is tried first and, on quota/model
+     * errors, free fallbacks are attempted automatically.
+     */
     suspend fun sendChat(baseUrl: String, apiKey: String, model: String, messages: List<Pair<String, String>>): String {
+        val free = freeModelsFor(baseUrl)
+        val candidates = when {
+            model == AUTO_MODEL -> free.ifEmpty { listOf("gpt-4o-mini") }
+            model.isBlank() -> free.ifEmpty { listOf("gpt-4o-mini") }
+            else -> listOf(model) + free.filter { it != model }
+        }.distinct()
+        var lastErr: Exception? = null
+        for (m in candidates) {
+            try {
+                return chatOnce(baseUrl, apiKey, m, messages)
+            } catch (e: Exception) {
+                lastErr = e
+                if (!isModelOrQuotaError(e)) throw e
+            }
+        }
+        throw lastErr ?: Exception("chat failed")
+    }
+
+    private suspend fun chatOnce(baseUrl: String, apiKey: String, model: String, messages: List<Pair<String, String>>): String {
         val msgs = com.google.gson.JsonArray()
         messages.forEach { (role, content) ->
             msgs.add(JsonObject().apply {
@@ -171,7 +244,7 @@ class AgentClient {
             })
         }
         val body = JsonObject().apply {
-            addProperty("model", model.ifBlank { "gpt-4o-mini" })
+            addProperty("model", model)
             add("messages", msgs)
         }
         var normalized = baseUrl.trim().trimEnd('/')
@@ -183,4 +256,6 @@ class AgentClient {
             .get(0).asJsonObject.getAsJsonObject("message")
             .get("content").asString
     }
+
+    companion object { const val AUTO_MODEL = "auto" }
 }

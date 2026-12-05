@@ -287,7 +287,7 @@ private fun AgentOverviewRow(a: AgentProfile, task: AgentTask?, onClick: () -> U
             }
             Text(
                 task?.let { "⚙ ${it.title.take(40)}" }
-                    ?: "${a.role.ifBlank { "agent" }} · ${a.model.ifBlank { "default" }}",
+                    ?: "${a.role.ifBlank { "agent" }} · ${modelLabel(a.model)}",
                 style = MaterialTheme.typography.labelSmall,
                 color = if (task != null) NexusColors.Warning else NexusColors.TextSecondary,
                 maxLines = 1,

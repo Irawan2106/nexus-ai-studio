@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
@@ -47,6 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +62,11 @@ import com.nexus.studio.NexusViewModel
 import com.nexus.studio.data.AgentMessage
 import com.nexus.studio.data.AgentProfile
 import com.nexus.studio.data.AgentTask
+import com.nexus.studio.network.AgentClient
+
+/** Human-friendly model label — "auto" means provider free-model fallback. */
+fun modelLabel(m: String) =
+    if (m == AgentClient.AUTO_MODEL) "auto · gratis" else m.ifBlank { "default model" }
 
 @Composable
 fun AgentsScreen(vm: NexusViewModel, nav: NavHostController) {
@@ -137,7 +145,7 @@ private fun AgentListCard(
                     NexusStatusIndicator(a.status)
                 }
                 Text(
-                    "${a.role.ifBlank { "agent" }} · ${a.model.ifBlank { "default model" }}",
+                    "${a.role.ifBlank { "agent" }} · ${modelLabel(a.model)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = NexusColors.TextSecondary, maxLines = 1)
                 if (task != null) {
@@ -201,7 +209,7 @@ fun AgentChatScreen(vm: NexusViewModel, agentId: Long, nav: NavHostController) {
                 Column(Modifier.weight(1f)) {
                     Text(agent?.name ?: "Agent", style = MaterialTheme.typography.titleMedium,
                         color = NexusColors.TextPrimary)
-                    Text(agent?.model?.ifBlank { "default model" } ?: "",
+                    Text(modelLabel(agent?.model ?: ""),
                         style = MaterialTheme.typography.bodySmall,
                         color = NexusColors.TextSecondary)
                 }
@@ -312,6 +320,10 @@ fun AgentFormDialog(vm: NexusViewModel, existing: AgentProfile?, onDismiss: () -
     var system by remember { mutableStateOf(existing?.systemPrompt ?: "") }
     var role by remember { mutableStateOf(existing?.role ?: "") }
     var enabled by remember { mutableStateOf(existing?.enabled ?: true) }
+    var fetchedModels by remember { mutableStateOf<List<String>?>(null) }
+    var fetchingModels by remember { mutableStateOf(false) }
+    var showModels by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -342,8 +354,59 @@ fun AgentFormDialog(vm: NexusViewModel, existing: AgentProfile?, onDismiss: () -
                     singleLine = true,
                     visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation()
                 )
-                OutlinedTextField(model, { model = it }, label = { Text("Model") }, singleLine = true,
-                    placeholder = { Text("cth: gpt-4o-mini") })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(model, { model = it },
+                        label = { Text("Model") }, singleLine = true,
+                        modifier = Modifier.weight(1f),
+                        placeholder = { Text("cth: gpt-4o-mini") })
+                    Spacer(Modifier.width(6.dp))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        TextButton(onClick = { model = AgentClient.AUTO_MODEL }) {
+                            Text("Auto", fontSize = 12.sp,
+                                color = if (model == AgentClient.AUTO_MODEL)
+                                    NexusColors.Primary else NexusColors.TextSecondary)
+                        }
+                        Box {
+                            TextButton(onClick = {
+                                showModels = true
+                                if (fetchedModels == null && !fetchingModels) {
+                                    fetchingModels = true
+                                    val key = apiKey.ifBlank {
+                                        existing?.id?.let { vm.settings.agentKey(it) } ?: ""
+                                    }
+                                    scope.launch {
+                                        fetchedModels = try {
+                                            vm.fetchAgentModels(baseUrl, key)
+                                        } catch (_: Exception) { emptyList() }
+                                        fetchingModels = false
+                                    }
+                                }
+                            }, enabled = !fetchingModels) {
+                                Text(if (fetchingModels) "…" else "Daftar",
+                                    fontSize = 12.sp, color = NexusColors.TextSecondary)
+                            }
+                            DropdownMenu(expanded = showModels,
+                                onDismissRequest = { showModels = false }) {
+                                fetchedModels?.forEach { m ->
+                                    DropdownMenuItem(
+                                        text = { Text(m, fontSize = 12.sp) },
+                                        onClick = { model = m; showModels = false })
+                                }
+                                if (fetchedModels?.isEmpty() == true) {
+                                    DropdownMenuItem(
+                                        text = { Text("Tidak ada / gagal fetch",
+                                            fontSize = 12.sp,
+                                            color = NexusColors.TextSecondary) },
+                                        onClick = { showModels = false })
+                                }
+                            }
+                        }
+                    }
+                }
+                Text("Auto = provider pilih model gratis sendiri; kalau quota/token model " +
+                    "habis, otomatis fallback ke model gratis.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NexusColors.TextSecondary)
                 Text("Role", style = MaterialTheme.typography.labelLarge,
                     color = NexusColors.TextPrimary)
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

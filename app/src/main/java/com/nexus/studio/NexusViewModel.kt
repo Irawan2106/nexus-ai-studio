@@ -14,10 +14,13 @@ import com.nexus.studio.data.Settings
 import com.nexus.studio.factory.ProjectTemplate
 import com.nexus.studio.network.AgentClient
 import com.nexus.studio.network.GitHubClient
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
@@ -108,6 +111,10 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             db.agents().updateAgent(a.id, a.name, a.baseUrl, "", a.model, a.systemPrompt, a.role, a.enabled)
         }
     }
+
+    /** Models advertised by an agent's OpenAI-compatible endpoint (GET /models). */
+    suspend fun fetchAgentModels(baseUrl: String, apiKey: String): List<String> =
+        agentClient.listModels(baseUrl, apiKey)
 
     fun setAgentEnabled(id: Long, enabled: Boolean) = viewModelScope.launch {
         db.agents().setEnabled(id, enabled)
@@ -887,8 +894,13 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         return re.findAll(logs).map { it.groupValues[1] }.distinct().toList()
     }
 
-    /** Ask the architect-role agent to break a request into tasks (best-effort JSON parse). */
-    fun autoPlan(agentId: Long, request: String, projectId: Long = 0L) = viewModelScope.launch {
+    /**
+     * Ask the architect-role agent to break a request into tasks (best-effort JSON parse).
+     * selfAssign=true: tasks are created unassigned, then every enabled agent claims
+     * the ones matching its own capability via its chat endpoint.
+     */
+    fun autoPlan(agentId: Long, request: String, projectId: Long = 0L,
+                 selfAssign: Boolean = false) = viewModelScope.launch {
         val agent = db.agents().agents().first().firstOrNull { it.id == agentId } ?: return@launch
         _busy.value = "autoplan"
         try {
@@ -905,6 +917,7 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
             if (arr == null || arr.size() == 0) { say("Auto-plan: agent tidak mengembalikan JSON valid"); return@launch }
             val all = db.agents().agents().first()
             val newIds = mutableListOf<Long>()
+            val plannedRoles = mutableListOf<String>()
             // Contract-first: when bound to a project, an architect task writes
             // API_CONTRACT.md first; every other task depends on it so all agents
             // share the same API surface via repo context.
@@ -926,8 +939,10 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
             for (i in 0 until arr.size()) {
                 val o = arr.get(i).asJsonObject
                 val role = o.s("role") ?: "backend"
-                val assignee = all.firstOrNull { it.role == role && it.enabled }
-                    ?: all.firstOrNull { it.enabled }
+                // self-assign mode leaves tasks unassigned — agents claim them later
+                val assignee = if (selfAssign) null
+                    else all.firstOrNull { it.role == role && it.enabled }
+                        ?: all.firstOrNull { it.enabled }
                 val prio = try { o.get("priority")?.asInt?.coerceIn(1, 3) } catch (_: Exception) { null } ?: 2
                 val id = db.tasks().insertTask(AgentTask(
                     title = o.s("title") ?: "Task ${i+1}",
@@ -937,6 +952,7 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
                     priority = prio,
                 ))
                 newIds += id
+                plannedRoles += role
             }
             // second pass: wire dependsOn indices -> task ids
             for (i in 0 until arr.size()) {
@@ -956,10 +972,89 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
                     db.tasks().setDependsOn(id, deps)
                 }
             }
+            if (selfAssign && newIds.isNotEmpty()) {
+                selfAssignTasks(all, newIds, plannedRoles, request,
+                    project?.name ?: "")
+            }
             say("Auto-plan: ${arr.size() + if (contractId != 0L) 1 else 0} task dibuat — tap 'Run ready' untuk eksekusi")
         } catch (e: Exception) {
             say("Auto-plan gagal: ${e.message}")
         } finally { _busy.value = "" }
+    }
+
+    /**
+     * Self-assignment round: every enabled agent is asked (via its own chat
+     * endpoint, in parallel) which of the freshly planned tasks match its
+     * capability. First claimant wins; leftovers fall back to role matching.
+     */
+    private suspend fun selfAssignTasks(
+        all: List<AgentProfile>, taskIds: List<Long>, plannedRoles: List<String>,
+        request: String, projectName: String,
+    ) {
+        val tasks = taskIds.mapNotNull { db.tasks().byId(it) }
+        if (tasks.isEmpty()) return
+        val listTxt = tasks.mapIndexed { i, t ->
+            "${i}. ${t.title} — ${t.description.take(90)}"
+        }.joinToString("\n")
+        val claims = kotlinx.coroutines.coroutineScope {
+            all.filter { it.enabled }.map { a ->
+                async {
+                try {
+                    val reply = withTimeout(60_000) {
+                        agentClient.sendChat(
+                            a.baseUrl,
+                            settings.agentKey(a.id).ifBlank { a.apiKey },
+                            a.model,
+                            listOf(
+                                "system" to (a.systemPrompt.ifBlank {
+                                    "You are ${a.name}, role=${a.role.ifBlank { "agent" }} on a dev team."
+                                } + "\nReply ONLY with a JSON array of numbers — no other text."),
+                                "user" to """Project: ${projectName.ifBlank { request.take(80) }}
+Request: $request
+
+Planned tasks:
+$listTxt
+
+You are ${a.name} (role: ${a.role.ifBlank { "agent" }}). Pick 1-2 task numbers that best match YOUR capabilities. Reply a JSON array like [0,2] or [] if none fit.""",
+                            ),
+                        )
+                    }
+                    val arrTxt = Regex("""\[[\d,\s]*\]""").find(reply)?.value
+                    val idx = arrTxt?.let {
+                        Regex("\\d+").findAll(it).map { e -> e.value.toInt() }.toList()
+                    } ?: emptyList()
+                    a to idx.filter { it in tasks.indices }
+                } catch (_: Exception) { a to emptyList() }
+                }
+            }.awaitAll()
+        }
+
+        val taken = mutableSetOf<Int>()
+        for ((agent, idxs) in claims) {
+            for (i in idxs) {
+                if (i in taken) continue
+                val t = tasks[i]
+                val cur = db.tasks().byId(t.id) ?: continue
+                if (cur.agentId != 0L) continue
+                taken += i
+                db.tasks().updateTask(t.id, cur.status, agent.id, cur.progress,
+                    cur.result, cur.startedAt, cur.completedAt)
+                db.agents().insertMessage(AgentMessage(
+                    agentId = agent.id, role = "system",
+                    content = "[self-assign] ${agent.name} mengambil: ${t.title}"))
+            }
+        }
+        // leftovers → role-based fallback so nothing stays orphaned
+        for ((i, t) in tasks.withIndex()) {
+            if (i in taken) continue
+            val cur = db.tasks().byId(t.id) ?: continue
+            if (cur.agentId != 0L) continue
+            val role = plannedRoles.getOrElse(i) { "backend" }
+            val assignee = all.firstOrNull { it.role == role && it.enabled }
+                ?: all.firstOrNull { it.enabled } ?: continue
+            db.tasks().updateTask(t.id, cur.status, assignee.id, cur.progress,
+                cur.result, cur.startedAt, cur.completedAt)
+        }
     }
 }
 

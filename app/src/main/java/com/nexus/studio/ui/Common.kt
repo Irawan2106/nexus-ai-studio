@@ -322,7 +322,7 @@ fun NexusAgentCard(
                     NexusStatusIndicator(agent.status)
                 }
                 Text(
-                    "${agent.role.ifBlank { "agent" }} · ${providerOf(agent.baseUrl)} · ${agent.model.ifBlank { "default model" }}",
+                    "${agent.role.ifBlank { "agent" }} · ${providerOf(agent.baseUrl)} · ${modelLabel(agent.model)}",
                     style = MaterialTheme.typography.bodySmall,
                     color = NexusColors.TextSecondary, maxLines = 1,
                 )
