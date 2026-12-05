@@ -390,6 +390,31 @@ object OfficeMap {
         IdleAct.PHONE, IdleAct.NONE -> emptyList()
     }
 
+    /** Ceiling light positions (tile coords, radius in tiles, warm color). */
+    data class Light(val x: Float, val y: Float, val radius: Float, val color: Int)
+
+    val lights: List<Light> by lazy {
+        val out = mutableListOf<Light>()
+        for (r in rooms) {
+            // two pools per room: center + quarter points for even coverage
+            out += Light(r.cx.toFloat() + 0.5f, r.cy.toFloat() + 0.5f,
+                r.innerW * 0.62f, r.accent)
+            out += Light((r.innerX + r.innerW * 0.25f) + 0.5f,
+                (r.innerY + r.innerH * 0.3f) + 0.5f, r.innerW * 0.45f, r.accent)
+            out += Light((r.innerX + r.innerW * 0.75f) + 0.5f,
+                (r.innerY + r.innerH * 0.7f) + 0.5f, r.innerW * 0.45f, r.accent)
+        }
+        // corridor + plaza lights (neutral warm)
+        val warm = 0xFFFBBF24.toInt()
+        listOf(8 to 10.5f, 24 to 10.5f, 40 to 10.5f,
+               8 to 21.5f, 24 to 21.5f, 40 to 21.5f,
+               15.5f to 16f, 31.5f to 16f,
+               22 to 27f, 34 to 27f, 30 to 30f).forEach { (x, y) ->
+            out += Light(x.toFloat(), y, 7f, warm)
+        }
+        out
+    }
+
     /** Task-board gather tiles (south of the plaza board kiosk). */
     val boardGather = listOf(30 to 26, 31 to 26, 32 to 26, 33 to 26)
 

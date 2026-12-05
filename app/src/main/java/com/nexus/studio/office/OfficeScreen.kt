@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Build
+import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Refresh
@@ -75,12 +76,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.res.Configuration
 import androidx.navigation.NavHostController
+import com.google.gson.JsonParser
 import com.nexus.studio.NexusViewModel
 import com.nexus.studio.data.AgentMessage
 import com.nexus.studio.data.AgentTask
+import com.nexus.studio.data.OfficeCommand
 import com.nexus.studio.ui.NexusCard
 import com.nexus.studio.core.designsystem.NexusColors
 import com.nexus.studio.ui.NexusStatusIndicator
@@ -105,6 +113,9 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     val actors by ovm.actors.collectAsState()
     val messages by ovm.db.agents().recentMessages().collectAsState(initial = emptyList())
     val busy by vm.busy.collectAsState()
+    val commands by ovm.commands.collectAsState()
+    val isLandscape = LocalConfiguration.current.orientation ==
+        Configuration.ORIENTATION_LANDSCAPE
 
     DisposableEffect(Unit) {
         ovm.officeVisible = true
@@ -120,27 +131,44 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     var inspect by remember { mutableStateOf<InspectTarget?>(null) }
     var detailTask by remember { mutableStateOf<AgentTask?>(null) }
 
-    Column(Modifier.fillMaxSize().background(NexusColors.Background)) {
-        OfficeTopBar(
-            office = office,
-            showFeed = showFeed, showTasks = showTasks,
-            onToggleFeed = { showFeed = !showFeed },
-            onToggleTasks = { showTasks = !showTasks },
-            onCommand = { showCommand = true },
-            onSettings = { showSettings = true },
-        )
+    // plan pipeline UI state — persisted commands drive these, so they
+    // survive process death and re-appear when the app comes back
+    val proposal = commands.firstOrNull { it.status == "proposing" }
+    val executing = commands.firstOrNull { it.status == "executing" }
+    val planRows = executing?.let { planRowsOf(it, office) }.orEmpty()
 
-        Box(Modifier.weight(1f).fillMaxWidth()) {
+    if (isLandscape) {
+        // fullscreen office: no scaffold bars, everything overlays the map
+        Box(Modifier.fillMaxSize().background(NexusColors.Background)) {
             OfficeMapView(
                 office = office, actors = actors,
-                showLabels = ovm.showLabels, reducedMotion = ovm.reducedMotion || !ovm.animations,
+                showLabels = ovm.showLabels,
+                reducedMotion = ovm.reducedMotion || !ovm.animations,
                 perfMode = ovm.perfMode, initialZoom = ovm.zoom,
                 tickMs = ovm.tickIntervalMs, discussions = ovm.discussLines,
+                planTitle = executing?.let { planTitleOf(it, office) },
+                planRows = planRows,
+                controlsLift = if (showTasks) 120.dp else 10.dp,
                 onAgentClick = { oa -> selected = oa },
                 onInspect = { t -> inspect = t },
                 modifier = Modifier.fillMaxSize(),
             )
-            // right activity panel: compact card by default, tap to expand
+            OfficeTopBar(
+                office = office,
+                showFeed = showFeed, showTasks = showTasks,
+                onToggleFeed = { showFeed = !showFeed },
+                onToggleTasks = { showTasks = !showTasks },
+                onCommand = { showCommand = true },
+                onSettings = { showSettings = true },
+                onHome = { nav.navigate("dashboard") {
+                    popUpTo(nav.graph.findStartDestination().id) {
+                        saveState = true
+                    }
+                    launchSingleTop = true
+                    restoreState = true
+                } },
+                floating = true,
+            )
             if (showFeed) {
                 if (feedOpen) {
                     OfficeSidePanel(office, messages,
@@ -153,11 +181,58 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                         onExpand = { feedOpen = true })
                 }
             }
+            if (showTasks && office.tasks.any {
+                    it.status != "completed" && it.status != "failed" &&
+                        it.status != "cancelled" }) {
+                OfficeTaskStrip(office.tasks, office.agents,
+                    onTaskClick = { detailTask = it },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                        .fillMaxWidth())
+            }
         }
+    } else {
+        Column(Modifier.fillMaxSize().background(NexusColors.Background)) {
+            OfficeTopBar(
+                office = office,
+                showFeed = showFeed, showTasks = showTasks,
+                onToggleFeed = { showFeed = !showFeed },
+                onToggleTasks = { showTasks = !showTasks },
+                onCommand = { showCommand = true },
+                onSettings = { showSettings = true },
+            )
 
-        if (showTasks) {
-            OfficeTaskStrip(office.tasks, office.agents,
-                onTaskClick = { detailTask = it })
+            Box(Modifier.weight(1f).fillMaxWidth()) {
+                OfficeMapView(
+                    office = office, actors = actors,
+                    showLabels = ovm.showLabels,
+                    reducedMotion = ovm.reducedMotion || !ovm.animations,
+                    perfMode = ovm.perfMode, initialZoom = ovm.zoom,
+                    tickMs = ovm.tickIntervalMs, discussions = ovm.discussLines,
+                    planTitle = executing?.let { planTitleOf(it, office) },
+                    planRows = planRows,
+                    onAgentClick = { oa -> selected = oa },
+                    onInspect = { t -> inspect = t },
+                    modifier = Modifier.fillMaxSize(),
+                )
+                // right activity panel: compact card by default, tap to expand
+                if (showFeed) {
+                    if (feedOpen) {
+                        OfficeSidePanel(office, messages,
+                            Modifier.align(Alignment.TopEnd).fillMaxHeight()
+                                .width(250.dp).padding(8.dp),
+                            onCollapse = { feedOpen = false })
+                    } else {
+                        FeedPeekCard(office.events.firstOrNull(),
+                            Modifier.align(Alignment.TopEnd).padding(8.dp),
+                            onExpand = { feedOpen = true })
+                    }
+                }
+            }
+
+            if (showTasks) {
+                OfficeTaskStrip(office.tasks, office.agents,
+                    onTaskClick = { detailTask = it })
+            }
         }
     }
 
@@ -210,6 +285,11 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     if (showCommand) {
         OfficeCommandDialog(vm, ovm, office, busy) { showCommand = false }
     }
+    // manager's plan options — appears whenever a command reaches
+    // "proposing", including after a process restart
+    proposal?.let { cmd ->
+        PlanOptionsDialog(cmd, ovm) { ovm.choosePlan(cmd.id, it) }
+    }
 }
 
 // ================= TOP BAR =================
@@ -220,11 +300,20 @@ private fun OfficeTopBar(
     showFeed: Boolean, showTasks: Boolean,
     onToggleFeed: () -> Unit, onToggleTasks: () -> Unit,
     onCommand: () -> Unit, onSettings: () -> Unit,
+    onHome: (() -> Unit)? = null, floating: Boolean = false,
 ) {
-    Column {
+    Column(
+        Modifier.then(
+            if (floating) Modifier.padding(8.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(NexusColors.Surface.copy(alpha = 0.94f))
+                .border(1.dp, NexusColors.Border, RoundedCornerShape(12.dp))
+            else Modifier
+        )
+    ) {
         Row(
             Modifier.fillMaxWidth()
-                .background(NexusColors.Surface)
+                .background(if (floating) Color.Transparent else NexusColors.Surface)
                 .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -236,12 +325,15 @@ private fun OfficeTopBar(
                 style = MaterialTheme.typography.labelSmall,
                 color = NexusColors.TextSecondary, maxLines = 1,
                 modifier = Modifier.weight(1f))
+            if (onHome != null) {
+                OfficeBarButton("Home", Icons.Default.Dashboard, onHome)
+            }
             OfficeBarButton("Perintah", Icons.Default.Send, onCommand)
             OfficeBarButton(if (showFeed) "Feed ✓" else "Feed", Icons.Default.Forum, onToggleFeed)
             OfficeBarButton(if (showTasks) "Task ✓" else "Task", Icons.Default.Build, onToggleTasks)
             OfficeBarButton("Set", Icons.Default.Settings, onSettings)
         }
-        HorizontalDivider(color = NexusColors.Border, thickness = 1.dp)
+        if (!floating) HorizontalDivider(color = NexusColors.Border, thickness = 1.dp)
     }
 }
 
@@ -267,6 +359,8 @@ private fun OfficeMapView(
     showLabels: Boolean, reducedMotion: Boolean, perfMode: Boolean,
     initialZoom: Float = 1f,
     tickMs: Int = 120, discussions: Map<Long, String> = emptyMap(),
+    planTitle: String? = null, planRows: List<PlanRow> = emptyList(),
+    controlsLift: Dp = 10.dp,
     onAgentClick: (OfficeAgent) -> Unit,
     onInspect: (InspectTarget) -> Unit,
     modifier: Modifier = Modifier,
@@ -318,7 +412,10 @@ private fun OfficeMapView(
             }) {
                 drawImage(mapImg, dstSize = IntSize(MAP_W, MAP_H),
                     filterQuality = FilterQuality.None)
+                drawLights(nowMs, reducedMotion)
                 drawRoomLabels(tm, s)
+                if (planTitle != null && planRows.isNotEmpty())
+                    drawPlanBoard(tm, planTitle, planRows, s)
                 drawConnectors(office.events, actors, nowMs, s)
                 drawAgents(office.agents, actors, office.events, nowMs, reducedMotion,
                     showLabels, tm, s, tickMs, discussions)
@@ -327,7 +424,7 @@ private fun OfficeMapView(
 
         // zoom controls
         Column(
-            Modifier.align(Alignment.BottomEnd).padding(10.dp),
+            Modifier.align(Alignment.BottomEnd).padding(bottom = controlsLift, end = 10.dp, top = 10.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             OfficeZoomButton(Icons.Default.Add, "Zoom in") {
@@ -382,6 +479,109 @@ private fun DrawScope.drawRoomLabels(tm: androidx.compose.ui.text.TextMeasurer,
     drawText(tm, pl,
         topLeft = Offset(31.5f * OfficeMap.TILE - pw / 2f, 29.6f * OfficeMap.TILE),
         style = style)
+}
+
+/** Warm light pools over every room + corridor so nothing stays pitch dark. */
+private fun DrawScope.drawLights(now: Long, reducedMotion: Boolean) {
+    for (l in OfficeMap.lights) {
+        // subtle flicker keeps the office feeling alive (skipped in reduced motion)
+        val flicker = if (reducedMotion) 1f else
+            0.92f + 0.08f * kotlin.math.sin(now / 700.0 + l.x)
+        val c = Color(l.color)
+        val r = l.radius * OfficeMap.TILE
+        drawOval(
+            brush = Brush.radialGradient(
+                colors = listOf(c.copy(alpha = 0.16f * flicker), Color.Transparent),
+                center = Offset(l.x * OfficeMap.TILE, l.y * OfficeMap.TILE),
+                radius = r,
+            ),
+            topLeft = Offset(l.x * OfficeMap.TILE - r, l.y * OfficeMap.TILE - r),
+            size = Size(r * 2, r * 2),
+        )
+        // small bright bulb core at each fixture point
+        drawCircle(c.copy(alpha = 0.5f * flicker), radius = 2.2f,
+            center = Offset(l.x * OfficeMap.TILE, l.y * OfficeMap.TILE))
+    }
+}
+
+// ================= PLAN BOARD (meeting room screen) =================
+
+private data class PlanRow(val title: String, val status: String, val agent: String)
+
+/** Live stage rows for the executing command, joined with real task state. */
+private fun planRowsOf(cmd: OfficeCommand, office: OfficeState): List<PlanRow> {
+    val arr = try {
+        JsonParser.parseString(cmd.stagesJson).asJsonArray
+    } catch (_: Exception) { return emptyList() }
+    return (0 until arr.size()).map { i ->
+        val o = arr.get(i).asJsonObject
+        val taskId = o.get("taskId")?.takeIf { it.isJsonPrimitive }?.asLong ?: 0L
+        val t = office.tasks.firstOrNull { it.id == taskId }
+        val agent = office.agents.firstOrNull { it.agent.id == t?.agentId }
+            ?.agent?.name ?: ""
+        PlanRow(
+            title = o.get("title")?.takeIf { it.isJsonPrimitive }?.asString
+                ?: "Stage ${i + 1}",
+            status = t?.status ?: "pending",
+            agent = agent,
+        )
+    }
+}
+
+private fun planTitleOf(cmd: OfficeCommand, office: OfficeState): String {
+    val key = try {
+        val arr = JsonParser.parseString(cmd.optionsJson).asJsonArray
+        arr.getOrNull(cmd.chosenIndex)?.asJsonObject
+            ?.get("key")?.takeIf { it.isJsonPrimitive }?.asString
+    } catch (_: Exception) { null }
+    val done = planRowsOf(cmd, office).count { it.status == "completed" }
+    val total = planRowsOf(cmd, office).size
+    return "RENCANA ${key ?: ""} · $done/$total"
+}
+
+/** The plan board hangs on the meeting room's north wall — the "monitor"
+ *  the user asked for: stages tick off live as their tasks complete. */
+private fun DrawScope.drawPlanBoard(
+    tm: androidx.compose.ui.text.TextMeasurer,
+    title: String, rows: List<PlanRow>, s: Float,
+) {
+    val x0 = 18.4f * OfficeMap.TILE
+    val y0 = 12.1f * OfficeMap.TILE
+    val w = 10.6f * OfficeMap.TILE
+    val shown = rows.take(6)
+    val rowH = 8.5f
+    val h = 11f + shown.size * rowH + 3f
+    // glow backing so it reads as a lit screen
+    drawRoundRect(NexusColors.Primary.copy(alpha = 0.12f),
+        Offset(x0 - 2f, y0 - 2f), Size(w + 4f, h + 4f),
+        cornerRadius = CornerRadius(4f))
+    drawRoundRect(NexusColors.Surface.copy(alpha = 0.94f),
+        Offset(x0, y0), Size(w, h), cornerRadius = CornerRadius(3f))
+    drawRoundRect(NexusColors.Primary.copy(alpha = 0.75f),
+        Offset(x0, y0), Size(w, h), cornerRadius = CornerRadius(3f),
+        style = Stroke(width = 1f))
+    drawText(tm, title.take(30), topLeft = Offset(x0 + 4f, y0 + 2.5f),
+        style = TextStyle(color = NexusColors.Primary, fontSize = (6.4f / s).sp,
+            fontWeight = FontWeight.Bold))
+    shown.forEachIndexed { i, r ->
+        val (mark, col) = when (r.status) {
+            "completed" -> "✓" to NexusColors.Success
+            "failed" -> "✗" to NexusColors.Error
+            "running" -> "▶" to NexusColors.Warning
+            else -> "○" to NexusColors.TextSecondary
+        }
+        val label = "${r.title.take(20)}" +
+            (if (r.agent.isNotBlank() && r.status == "running") " ·${r.agent.take(8)}" else "")
+        drawText(tm, "$mark $label",
+            topLeft = Offset(x0 + 4f, y0 + 11f + i * rowH),
+            style = TextStyle(color = col, fontSize = (6f / s).sp))
+    }
+    if (rows.size > shown.size) {
+        drawText(tm, "+${rows.size - shown.size} tahap lagi",
+            topLeft = Offset(x0 + 4f, y0 + 11f + shown.size * rowH),
+            style = TextStyle(color = NexusColors.TextSecondary,
+                fontSize = (5.6f / s).sp))
+    }
 }
 
 private fun DrawScope.drawConnectors(
@@ -1242,13 +1442,15 @@ private fun OfficeTaskStrip(
     tasks: List<AgentTask>,
     agents: List<OfficeAgent>,
     onTaskClick: (AgentTask) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val agentName = { id: Long -> agents.firstOrNull { it.agent.id == id }?.agent?.name ?: "unassigned" }
     val active = tasks.filter { it.status != "completed" && it.status != "failed" && it.status != "cancelled" }
         .sortedBy { it.status != "running" }
         .take(12)
     Column(
-        Modifier.fillMaxWidth()
+        modifier
+            .fillMaxWidth()
             .background(NexusColors.Surface)
             .border(width = 1.dp, color = NexusColors.Border),
     ) {
@@ -1542,19 +1744,8 @@ private fun OfficeCommandDialog(vm: NexusViewModel, ovm: OfficeViewModel,
         confirmButton = {
             TextButton(onClick = {
                 if (boss != null && text.isNotBlank() && !meeting) {
-                    val req = text.trim()
-                    if (skipMeeting) {
-                        vm.autoPlan(boss.id, req, projectId = projectId)
-                        vm.runReadyTasks()
-                    } else {
-                        ovm.startMeeting(req) { transcript ->
-                            val enriched = req + if (transcript.isBlank()) ""
-                                else "\n\n--- HASIL DISKUSI TIM ---\n$transcript"
-                            vm.autoPlan(boss.id, enriched, projectId = projectId,
-                                selfAssign = true)
-                            vm.runReadyTasks()
-                        }
-                    }
+                    // persisted command → meeting → plan options → user picks
+                    ovm.submitCommand(text.trim(), projectId, boss.id, skipMeeting)
                 }
                 onDismiss()
             }, enabled = boss != null && text.isNotBlank() &&
@@ -1563,5 +1754,101 @@ private fun OfficeCommandDialog(vm: NexusViewModel, ovm: OfficeViewModel,
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },
+    )
+}
+
+// ================= PLAN OPTIONS DIALOG =================
+
+private data class PlanOption(
+    val key: String, val title: String, val vision: String,
+    val stages: List<Pair<String, String>>,   // title to role
+)
+
+/** Parse the manager's optionsJson into displayable plan cards. */
+private fun parseOptions(json: String): List<PlanOption> {
+    return try {
+        val arr = JsonParser.parseString(json).asJsonArray
+        (0 until arr.size()).mapNotNull { i ->
+            val o = arr.get(i).asJsonObject
+            val stages = o.getAsJsonArray("stages")?.let { sa ->
+                (0 until sa.size()).mapNotNull { j ->
+                    val s = sa.get(j).asJsonObject
+                    val t = s.get("title")?.takeIf { it.isJsonPrimitive }?.asString
+                        ?: return@mapNotNull null
+                    t to (s.get("role")?.takeIf { it.isJsonPrimitive }?.asString ?: "")
+                }
+            } ?: emptyList()
+            PlanOption(
+                key = o.get("key")?.takeIf { it.isJsonPrimitive }?.asString ?: "${'A' + i}",
+                title = o.get("title")?.takeIf { it.isJsonPrimitive }?.asString ?: "Opsi ${'A' + i}",
+                vision = o.get("vision")?.takeIf { it.isJsonPrimitive }?.asString ?: "",
+                stages = stages,
+            )
+        }
+    } catch (_: Exception) { emptyList() }
+}
+
+/**
+ * "Pilih rencana" — the manager presents 2-3 plan options after the meeting;
+ * the user picks one and only then does execution start.
+ */
+@Composable
+private fun PlanOptionsDialog(cmd: OfficeCommand, ovm: OfficeViewModel,
+                              onChoose: (Int) -> Unit) {
+    val options = remember(cmd.optionsJson) { parseOptions(cmd.optionsJson) }
+    var postponed by remember(cmd.id) { mutableStateOf(false) }
+    if (postponed) return
+    AlertDialog(
+        onDismissRequest = {},   // must pick — "Nanti" just hides for now
+        title = { Text("Pilih Rencana — ${cmd.request.take(40)}") },
+        text = {
+            Column(Modifier.height(420.dp).verticalScroll(rememberScrollState())) {
+                Text("Manager sudah menyiapkan opsi. Pilih yang mau dikerjakan:",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NexusColors.TextSecondary)
+                Spacer(Modifier.height(10.dp))
+                options.forEachIndexed { i, opt ->
+                    NexusCard {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("OPSI ${opt.key}",
+                                color = NexusColors.Primary,
+                                fontWeight = FontWeight.Bold,
+                                style = MaterialTheme.typography.labelMedium)
+                            Spacer(Modifier.width(8.dp))
+                            Text(opt.title, fontWeight = FontWeight.SemiBold,
+                                color = NexusColors.TextPrimary,
+                                modifier = Modifier.weight(1f))
+                        }
+                        if (opt.vision.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(opt.vision, style = MaterialTheme.typography.bodySmall,
+                                color = NexusColors.TextSecondary)
+                        }
+                        if (opt.stages.isNotEmpty()) {
+                            Spacer(Modifier.height(6.dp))
+                            opt.stages.forEachIndexed { j, (t, role) ->
+                                Text("${j + 1}. $t${if (role.isNotBlank()) " · $role" else ""}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = NexusColors.TextPrimary)
+                            }
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        com.nexus.studio.ui.NexusPrimaryButton(
+                            "Pilih Opsi ${opt.key}", { onChoose(i) },
+                            modifier = Modifier.fillMaxWidth())
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+                if (options.isEmpty()) {
+                    Text("Opsi tidak terbaca — jalankan ulang Perintah.",
+                        color = NexusColors.Error,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = { postponed = true }) { Text("Nanti") }
+        },
     )
 }

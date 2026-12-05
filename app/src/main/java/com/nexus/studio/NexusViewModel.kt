@@ -1087,6 +1087,71 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
     }
 
     /**
+     * Execute a user-approved plan: [stagesJson] is a JSON array of
+     * {title, role, description}. Creates the contract task (when bound to a
+     * project), one task per stage, self-assigns, and dispatches.
+     * Returns taskIds in stage order so the caller can persist the mapping.
+     */
+    suspend fun planStagesNow(
+        request: String, stagesJson: String, projectId: Long,
+    ): List<Long> {
+        val arr = try {
+            com.google.gson.JsonParser.parseString(stagesJson).asJsonArray
+        } catch (_: Exception) { null } ?: return emptyList()
+        if (arr.size() == 0) return emptyList()
+        val all = db.agents().agents().first()
+        val project = if (projectId != 0L) db.projects().byId(projectId) else null
+        val newIds = mutableListOf<Long>()
+        val roles = mutableListOf<String>()
+        var contractId = 0L
+        if (projectId != 0L) {
+            val architect = all.firstOrNull { it.role == "architect" && it.enabled }
+                ?: all.firstOrNull { it.enabled }
+            contractId = db.tasks().insertTask(AgentTask(
+                title = "API Contract",
+                description = "Analyze this request and produce the shared API contract for the whole project. " +
+                    "Output MUST be a single ===FILE: API_CONTRACT.md=== block containing: package name, " +
+                    "module/class list, public function signatures, data model fields, and file ownership per task area. " +
+                    "All other tasks will code against this contract.\n\nRequest: $request",
+                agentId = architect?.id ?: 0,
+                projectId = projectId,
+                priority = 1,
+            ))
+        }
+        for (i in 0 until arr.size()) {
+            val o = arr.get(i).asJsonObject
+            val role = o.s("role") ?: "backend"
+            val id = db.tasks().insertTask(AgentTask(
+                title = o.s("title") ?: "Stage ${i + 1}",
+                description = (o.s("description") ?: "") +
+                    "\n\n--- RENCANA TERPILIH ---\n$request",
+                agentId = 0,
+                projectId = projectId,
+                priority = 2,
+            ))
+            newIds += id
+            roles += role
+        }
+        // contract gates every stage; stages otherwise run in parallel
+        if (contractId != 0L) {
+            for (id in newIds) {
+                val t = db.tasks().byId(id) ?: continue
+                db.tasks().setDependsOn(id,
+                    (t.dependsOn.split(',').map { it.trim() }
+                        .filter { it.isNotBlank() } + contractId.toString())
+                        .distinct().joinToString(","))
+            }
+        }
+        try {
+            selfAssignTasks(all, newIds, roles, request, project?.name ?: "")
+        } catch (e: Exception) {
+            say("Self-assign gagal: ${e.message?.take(60)} — fallback role")
+        }
+        runReadyTasks()
+        return newIds
+    }
+
+    /**
      * Self-assignment round: every enabled agent is asked (via its own chat
      * endpoint, in parallel) which of the freshly planned tasks match its
      * capability. First claimant wins; leftovers fall back to role matching.
@@ -1191,7 +1256,7 @@ object NexusDatabaseHolder {
     fun get(app: Application): NexusDatabase =
         instance ?: synchronized(this) {
             instance ?: androidx.room.Room.databaseBuilder(app, NexusDatabase::class.java, "nexus.db")
-                .addMigrations(NexusDatabase.MIGRATION_1_2)
+                .addMigrations(NexusDatabase.MIGRATION_1_2, NexusDatabase.MIGRATION_2_3)
                 .build().also { instance = it }
         }
 }

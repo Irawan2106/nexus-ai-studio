@@ -9,8 +9,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.nexus.studio.Keeper
 import com.nexus.studio.NexusDatabaseHolder
+import com.nexus.studio.ViewModelHolder
 import com.nexus.studio.data.AgentProfile
+import com.nexus.studio.data.OfficeCommand
 import com.nexus.studio.data.Settings
 import com.nexus.studio.network.AgentClient
 import kotlinx.coroutines.async
@@ -111,6 +114,11 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     private val _actors = MutableStateFlow<Map<Long, ActorState>>(emptyMap())
     val actors: StateFlow<Map<Long, ActorState>> = _actors
 
+    // ---------- persisted command queue ----------
+    private val _commands = MutableStateFlow<List<OfficeCommand>>(emptyList())
+    val commands: StateFlow<List<OfficeCommand>> = _commands
+    private var processingCommand = false
+
     private var lastInputs: Quad? = null
     private class Quad(
         val agents: List<AgentProfile>,
@@ -135,6 +143,15 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
                         System.currentTimeMillis())
                     maybeBeep(_office.value)
                 }
+        }
+        viewModelScope.launch {
+            db.commands().commands().collect { _commands.value = it }
+        }
+        viewModelScope.launch {
+            // resume commands the dead process left mid-pipeline, and watch
+            // executing plans so they flip to done/failed when stages finish
+            db.commands().resumable().forEach { processCommand(it.id) }
+            db.tasks().tasks().collect { ts -> checkPlanFinished(ts) }
         }
         viewModelScope.launch {
             var tick = 0
@@ -167,7 +184,6 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     /** agentId -> latest thing they said (drives TALK pose + bubble). */
     var discussLines by mutableStateOf<Map<Long, String>>(emptyMap())
         private set
-    private var meetingOnDone: ((String) -> Unit)? = null
 
     private fun postOfficeEvent(e: OfficeEvent) {
         engine.postEvent(e)
@@ -177,67 +193,293 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /**
-     * Real team meeting: every enabled agent calls its own chat endpoint in
-     * parallel and gives an independent take on [request]. Replies are posted
-     * to the office feed + head bubbles, then [onDone] gets the transcript.
-     */
-    fun startMeeting(request: String, onDone: (String) -> Unit) {
-        if (meeting) return
-        meeting = true
-        meetingOnDone = onDone
+    private fun nexus() = ViewModelHolder.nexus(getApplication())
+
+    private suspend fun updateCmd(id: Long, status: String, transcript: String = "",
+                                   optionsJson: String = "", chosenIndex: Int = -1,
+                                   stagesJson: String = "") {
+        val cur = db.commands().byId(id) ?: return
+        db.commands().updateCommand(id, status,
+            transcript.ifBlank { cur.transcript },
+            optionsJson.ifBlank { cur.optionsJson },
+            if (chosenIndex >= 0) chosenIndex else cur.chosenIndex,
+            stagesJson.ifBlank { cur.stagesJson },
+            System.currentTimeMillis())
+    }
+
+    // ================= COMMAND PIPELINE =================
+    // queued → meeting? → planning → proposing →(user picks)→ approved →
+    // executing → done/failed. Every transition is persisted so a dead
+    // process resumes exactly where it left off.
+
+    fun submitCommand(request: String, projectId: Long, managerId: Long,
+                      skipMeeting: Boolean) {
+        if (request.isBlank()) return
+        viewModelScope.launch {
+            val id = db.commands().insertCommand(OfficeCommand(
+                request = request.trim(), projectId = projectId,
+                managerId = managerId, skipMeeting = skipMeeting))
+            processCommand(id)
+        }
+    }
+
+    private val cmdQueue = ArrayDeque<Long>()
+
+    private suspend fun processCommand(id: Long) {
+        cmdQueue.add(id)
+        if (processingCommand) return
+        processingCommand = true
         com.nexus.studio.Keeper.acquire(getApplication())
+        try {
+            while (cmdQueue.isNotEmpty()) {
+                val cid = cmdQueue.removeFirst()
+                val cmd = db.commands().byId(cid) ?: continue
+                try {
+                    when {
+                        // user already picked — (re)execute the chosen plan
+                        cmd.status == "approved" && cmd.chosenIndex >= 0 ->
+                            executeChosen(cmd)
+                        // meeting already held (or skipped) → straight to proposals
+                        cmd.skipMeeting || cmd.transcript.isNotBlank() -> {
+                            if (cmd.optionsJson.isBlank()) proposePlans(cmd)
+                            else updateCmd(cid, "proposing")
+                        }
+                        // fresh command → hold the meeting first
+                        else -> {
+                            updateCmd(cid, "meeting")
+                            val transcript = conductMeeting(cmd.request)
+                            updateCmd(cid, "planning", transcript = transcript)
+                            proposePlans(db.commands().byId(cid) ?: cmd)
+                        }
+                    }
+                } catch (e: Exception) {
+                    updateCmd(cid, "failed")
+                    postOfficeEvent(OfficeEvent(System.currentTimeMillis(), 0,
+                        "SYSTEM", EventKind.FAIL,
+                        "Perintah gagal: ${e.message?.take(60)}"))
+                }
+            }
+        } finally {
+            processingCommand = false
+            com.nexus.studio.Keeper.release(getApplication())
+        }
+    }
+
+    /** Real team meeting — every agent calls its own endpoint in parallel. */
+    private suspend fun conductMeeting(request: String): String {
+        meeting = true
         gatherRoom = "meeting"
         gatherUntil = System.currentTimeMillis() + 150_000
         discussLines = emptyMap()
         postOfficeEvent(OfficeEvent(System.currentTimeMillis(), 0, "SYSTEM",
             EventKind.SYSTEM, "Rapat tim — semua agent berkumpul membahas project"))
-        viewModelScope.launch {
-            val participants = _office.value.agents.filter { it.agent.enabled }
-            val said = HashMap<Long, Pair<String, String>>()   // id -> (name, line)
-            val jobs = participants.map { oa ->
-                async {
-                    val id = oa.agent.id
-                    val now = System.currentTimeMillis()
-                    discussLines = discussLines + (id to "…menyusun pendapat")
-                    postOfficeEvent(OfficeEvent(now, id, oa.agent.name,
-                        EventKind.MSG, "…menyusun pendapat soal project", 0))
-                    try {
-                        val reply = withTimeout(75_000) {
-                            agentClient.sendChat(
-                                oa.agent.baseUrl,
-                                secrets.agentKey(id).ifBlank { oa.agent.apiKey },
-                                oa.agent.model,
-                                listOf("system" to meetPrompt(oa),
-                                       "user" to request))
-                        }
-                        val line = reply.trim().replace(Regex("\\s+"), " ").take(400)
-                        said[id] = oa.agent.name to line
-                        discussLines = discussLines + (id to line)
-                        postOfficeEvent(OfficeEvent(System.currentTimeMillis(), id,
-                            oa.agent.name, EventKind.MSG, line.take(200), 0))
-                    } catch (e: Exception) {
-                        discussLines = discussLines +
-                            (id to "(tidak bisa dihubungi)")
-                        postOfficeEvent(OfficeEvent(System.currentTimeMillis(), id,
-                            oa.agent.name, EventKind.FAIL,
-                            "diskusi gagal: ${e.message?.take(60) ?: "timeout"}", 0))
+        val participants = _office.value.agents.filter { it.agent.enabled }
+        val said = HashMap<Long, Pair<String, String>>()
+        val jobs = participants.map { oa ->
+            async {
+                val id = oa.agent.id
+                val now = System.currentTimeMillis()
+                discussLines = discussLines + (id to "…menyusun pendapat")
+                postOfficeEvent(OfficeEvent(now, id, oa.agent.name,
+                    EventKind.MSG, "…menyusun pendapat soal project", 0))
+                try {
+                    val reply = withTimeout(75_000) {
+                        agentClient.sendChat(
+                            oa.agent.baseUrl,
+                            secrets.agentKey(id).ifBlank { oa.agent.apiKey },
+                            oa.agent.model,
+                            listOf("system" to meetPrompt(oa),
+                                   "user" to request))
                     }
+                    val line = reply.trim().replace(Regex("\\s+"), " ").take(400)
+                    said[id] = oa.agent.name to line
+                    discussLines = discussLines + (id to line)
+                    postOfficeEvent(OfficeEvent(System.currentTimeMillis(), id,
+                        oa.agent.name, EventKind.MSG, line.take(200), 0))
+                } catch (e: Exception) {
+                    discussLines = discussLines + (id to "(tidak bisa dihubungi)")
+                    postOfficeEvent(OfficeEvent(System.currentTimeMillis(), id,
+                        oa.agent.name, EventKind.FAIL,
+                        "diskusi gagal: ${e.message?.take(60) ?: "timeout"}", 0))
                 }
             }
-            jobs.awaitAll()
-            val transcript = participants.mapNotNull { oa ->
-                said[oa.agent.id]?.let { "${it.first}: ${it.second}" }
-            }.joinToString("\n")
+        }
+        jobs.awaitAll()
+        val transcript = participants.mapNotNull { oa ->
+            said[oa.agent.id]?.let { "${it.first}: ${it.second}" }
+        }.joinToString("\n")
+        postOfficeEvent(OfficeEvent(System.currentTimeMillis(), 0, "SYSTEM",
+            EventKind.SYSTEM,
+            "Rapat selesai — ${said.size}/${participants.size} agent bicara"))
+        gatherRoom = null
+        meeting = false
+        discussLines = emptyMap()
+        return transcript
+    }
+
+    /** Manager turns the discussion into 2-3 concrete plan options. */
+    private suspend fun proposePlans(cmd: OfficeCommand) {
+        val agents = db.agents().agents().first().filter { it.enabled }
+        val manager = agents.firstOrNull { it.id == cmd.managerId }
+            ?: agents.firstOrNull { it.role == "architect" }
+            ?: agents.firstOrNull()
+        if (manager == null) {
+            updateCmd(cmd.id, "failed")
             postOfficeEvent(OfficeEvent(System.currentTimeMillis(), 0, "SYSTEM",
-                EventKind.SYSTEM,
-                "Rapat selesai — ${said.size}/${participants.size} agent bicara"))
-            gatherRoom = null
-            meeting = false
-            discussLines = emptyMap()
-            meetingOnDone?.invoke(transcript)
-            meetingOnDone = null
-            com.nexus.studio.Keeper.release(getApplication())
+                EventKind.FAIL, "Tidak ada agent untuk menyusun rencana"))
+            return
+        }
+        postOfficeEvent(OfficeEvent(System.currentTimeMillis(), manager.id,
+            manager.name, EventKind.MSG, "menyusun opsi rencana…", 0))
+        val project = if (cmd.projectId != 0L) db.projects().byId(cmd.projectId) else null
+        val discussion = cmd.transcript.ifBlank { "(tanpa diskusi — langsung rencana)" }
+        val prompt = """Tim baru saja selesai membahas request project ini.
+Susun TEPAT 3 opsi rencana implementasi yang berbeda (misal: A=versi minimal cepat, B=fitur lengkap, C=pendekatan alternatif). Tiap opsi berisi gambaran aplikasi dan tahapan kerja.
+
+Return ONLY a JSON array of 3 objects, no other text:
+[{"key":"A","title":"nama pendek","vision":"2-3 kalimat: seperti apa aplikasinya, fitur utama, kesan visualnya","stages":[{"title":"tahap kerja","role":"architect|ui|backend","description":"detail singkat tahap ini"}]}]
+
+Aturan: tiap opsi 3-6 stages berurutan logis; role harus architect/ui/backend; vision dalam Bahasa Indonesia.
+Project: ${project?.let { "${it.name} (package ${it.packageName}, ${it.language}, UI ${it.ui})" } ?: "belum terikat project"}
+Request: ${cmd.request}
+
+--- HASIL DISKUSI TIM ---
+$discussion"""
+        val optionsJson = try {
+            val reply = withTimeout(120_000) {
+                agentClient.sendChat(manager.baseUrl,
+                    secrets.agentKey(manager.id).ifBlank { manager.apiKey },
+                    manager.model,
+                    listOf("system" to (manager.systemPrompt.ifBlank {
+                        "You are the engineering manager. Output strict JSON only." }),
+                           "user" to prompt))
+            }
+            normalizeOptions(reply)
+        } catch (e: Exception) {
+            "[]"
+        }
+        // fallback: manager gagal → satu opsi otomatis (pipeline lama)
+        val finalJson = optionsJson.ifBlank {
+            """[{"key":"A","title":"Otomatis","vision":"Manager menyusun rencana sendiri dari request","stages":[]}]"""
+        }
+        updateCmd(cmd.id, "proposing", optionsJson = finalJson)
+        postOfficeEvent(OfficeEvent(System.currentTimeMillis(), manager.id,
+            manager.name, EventKind.SYSTEM,
+            "3 opsi rencana siap — pilih A/B/C untuk mulai", 0))
+    }
+
+    /** Parse + sanitize the manager's options JSON; "" when unrecoverable. */
+    private fun normalizeOptions(reply: String): String {
+        return try {
+            val raw = reply.substringAfter("[").substringBeforeLast("]")
+            val arr = com.google.gson.JsonParser.parseString("[$raw]").asJsonArray
+            val out = com.google.gson.JsonArray()
+            for (i in 0 until minOf(arr.size(), 3)) {
+                val o = arr.get(i).asJsonObject
+                val stages = com.google.gson.JsonArray()
+                o.getAsJsonArray("stages")?.let { sa ->
+                    for (j in 0 until minOf(sa.size(), 8)) {
+                        val s = sa.get(j).asJsonObject
+                        stages.add(com.google.gson.JsonObject().apply {
+                            addProperty("title", s.s("title") ?: "Stage ${j + 1}")
+                            addProperty("role", s.s("role") ?: "backend")
+                            addProperty("description", s.s("description") ?: "")
+                        })
+                    }
+                }
+                out.add(com.google.gson.JsonObject().apply {
+                    addProperty("key", o.s("key") ?: ('A' + i).toString())
+                    addProperty("title", o.s("title") ?: "Opsi ${'A' + i}")
+                    addProperty("vision", o.s("vision") ?: "")
+                    add("stages", stages)
+                })
+            }
+            if (out.size() == 0) "" else out.toString()
+        } catch (_: Exception) { "" }
+    }
+
+    /** User picked plan [index] for command [cmdId] — build & dispatch it. */
+    fun choosePlan(cmdId: Long, index: Int) {
+        viewModelScope.launch {
+            val cmd = db.commands().byId(cmdId) ?: return@launch
+            if (cmd.status != "proposing") return@launch
+            updateCmd(cmdId, "approved", chosenIndex = index)
+            db.commands().byId(cmdId)?.let { executeChosen(it) }
+        }
+    }
+
+    /** (Re)run the approved plan — shared by choosePlan and crash resume. */
+    private suspend fun executeChosen(cmd: OfficeCommand) {
+        Keeper.acquire(getApplication())
+        try {
+            val options = try {
+                com.google.gson.JsonParser.parseString(cmd.optionsJson).asJsonArray
+            } catch (_: Exception) { null }
+            val opt = options?.getOrNull(cmd.chosenIndex)?.asJsonObject
+            val stages = opt?.getAsJsonArray("stages")
+            if (opt == null || stages == null || stages.size() == 0) {
+                // "Otomatis" / empty plan → legacy autoPlan path
+                val enriched = cmd.request + if (cmd.transcript.isBlank()) ""
+                    else "\n\n--- HASIL DISKUSI TIM ---\n${cmd.transcript}"
+                nexus().autoPlan(cmd.managerId, enriched,
+                    projectId = cmd.projectId, selfAssign = true)
+                updateCmd(cmd.id, "executing")
+            } else {
+                val ids = nexus().planStagesNow(cmd.request, stages.toString(),
+                    cmd.projectId)
+                if (ids.isEmpty()) {
+                    updateCmd(cmd.id, "failed")
+                } else {
+                    // persist stage→task mapping for the plan board
+                    val mapped = com.google.gson.JsonArray()
+                    for (i in 0 until stages.size()) {
+                        val s = stages.get(i).asJsonObject
+                        mapped.add(com.google.gson.JsonObject().apply {
+                            addProperty("title", s.s("title") ?: "Stage ${i + 1}")
+                            addProperty("role", s.s("role") ?: "")
+                            addProperty("taskId", ids.getOrNull(i) ?: 0L)
+                        })
+                    }
+                    updateCmd(cmd.id, "executing", stagesJson = mapped.toString())
+                    postOfficeEvent(OfficeEvent(System.currentTimeMillis(), 0,
+                        "SYSTEM", EventKind.SYSTEM,
+                        "Rencana ${opt.s("key") ?: ('A' + cmd.chosenIndex)} disetujui — eksekusi dimulai"))
+                }
+            }
+        } catch (e: Exception) {
+            updateCmd(cmd.id, "failed")
+            postOfficeEvent(OfficeEvent(System.currentTimeMillis(), 0, "SYSTEM",
+                EventKind.FAIL, "Eksekusi rencana gagal: ${e.message?.take(60)}"))
+        } finally {
+            Keeper.release(getApplication())
+        }
+    }
+
+    /** Flip executing commands to done/failed once every stage task ends. */
+    private suspend fun checkPlanFinished(tasks: List<com.nexus.studio.data.AgentTask>) {
+        val cmd = _commands.value.firstOrNull { it.status == "executing" } ?: return
+        val ids = try {
+            com.google.gson.JsonParser.parseString(cmd.stagesJson).asJsonArray
+                .mapNotNull { it.asJsonObject.get("taskId")?.asLong?.takeIf { id -> id > 0 } }
+        } catch (_: Exception) { emptyList() }
+        // autoPlan path has no stage map — consider it finished when no
+        // pending/running tasks remain for this command's project era
+        if (ids.isEmpty()) {
+            val recent = tasks.filter { it.createdAt >= cmd.createdAt }
+            if (recent.isNotEmpty() && recent.all {
+                    it.status in setOf("completed", "failed", "cancelled") }) {
+                updateCmd(cmd.id, "done")
+            }
+            return
+        }
+        val related = tasks.filter { it.id in ids }
+        if (related.size == ids.size &&
+            related.all { it.status in setOf("completed", "failed", "cancelled") }) {
+            val failed = related.any { it.status == "failed" }
+            updateCmd(cmd.id, if (failed) "failed" else "done")
+            postOfficeEvent(OfficeEvent(System.currentTimeMillis(), 0, "SYSTEM",
+                if (failed) EventKind.FAIL else EventKind.DONE,
+                "Rencana selesai${if (failed) " (ada stage gagal)" else ""}"))
         }
     }
 
@@ -448,3 +690,7 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 }
+
+/** JsonNull-safe string getter (mirrors the one in NexusViewModel). */
+private fun com.google.gson.JsonObject.s(key: String): String? =
+    get(key)?.takeIf { it.isJsonPrimitive }?.asString

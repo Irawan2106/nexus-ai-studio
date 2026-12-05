@@ -127,11 +127,16 @@ fun NexusRoot() {
     val backStack by nav.currentBackStackEntryAsState()
     val current = backStack?.destination?.route
     val sectionTitle = ROUTE_TITLES[current] ?: "NEXUS"
+    // office goes truly fullscreen in landscape — the office screen draws
+    // its own floating controls, so scaffold bars would only shrink the map
+    val immersive = current == "office" &&
+        androidx.compose.ui.platform.LocalConfiguration.current.orientation ==
+            android.content.res.Configuration.ORIENTATION_LANDSCAPE
 
     Scaffold(
         containerColor = NexusColors.Background,
         topBar = {
-            Column {
+            if (!immersive) Column {
                 Row(
                     Modifier.fillMaxWidth()
                         .background(NexusColors.Surface)
@@ -149,8 +154,9 @@ fun NexusRoot() {
                 }
                 HorizontalDivider(color = NexusColors.Border, thickness = 1.dp)
             }
+            }
         },
-        bottomBar = { NexusBottomBar(nav, current) }
+        bottomBar = { if (!immersive) NexusBottomBar(nav, current) }
     ) { pad ->
         NavHost(nav, startDestination = "dashboard", modifier = Modifier.padding(pad)) {
             composable("dashboard") { DashboardScreen(vm, nav) }

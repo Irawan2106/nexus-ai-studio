@@ -68,6 +68,29 @@ data class AgentTask(
     val completedAt: Long = 0,
 )
 
+/**
+ * A persisted office command (Perintah). Survives process death: the pipeline
+ * state machine is queued → meeting → planning → proposing → approved →
+ * executing → done/failed, and init resumes anything unfinished.
+ */
+@Entity(tableName = "office_commands")
+data class OfficeCommand(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val request: String,
+    val projectId: Long = 0,
+    val managerId: Long = 0,
+    @ColumnInfo(defaultValue = "0") val skipMeeting: Boolean = false,
+    val status: String = "queued",
+    val transcript: String = "",
+    /** JSON array of plan options: [{key,title,vision,stages:[{title,role,description}]}] */
+    val optionsJson: String = "",
+    val chosenIndex: Int = -1,
+    /** JSON array of chosen stages with resolved taskIds. */
+    val stagesJson: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis(),
+)
+
 @Entity(tableName = "builds")
 data class BuildRecord(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -127,6 +150,18 @@ interface ProjectDao {
 }
 
 @Dao
+interface CommandDao {
+    @Insert suspend fun insertCommand(c: OfficeCommand): Long
+    @Query("UPDATE office_commands SET status=:status, transcript=:transcript, optionsJson=:optionsJson, chosenIndex=:chosenIndex, stagesJson=:stagesJson, updatedAt=:updatedAt WHERE id=:id")
+    suspend fun updateCommand(id: Long, status: String, transcript: String, optionsJson: String, chosenIndex: Int, stagesJson: String, updatedAt: Long)
+    @Query("SELECT * FROM office_commands ORDER BY createdAt DESC") fun commands(): Flow<List<OfficeCommand>>
+    @Query("SELECT * FROM office_commands WHERE id=:id") suspend fun byId(id: Long): OfficeCommand?
+    @Query("SELECT * FROM office_commands WHERE status IN ('queued','meeting','planning','approved') ORDER BY createdAt ASC")
+    suspend fun resumable(): List<OfficeCommand>
+    @Query("DELETE FROM office_commands WHERE id=:id") suspend fun deleteCommand(id: Long)
+}
+
+@Dao
 interface BuildDao {
     @Insert suspend fun insertBuild(b: BuildRecord): Long
     @Query("UPDATE builds SET runId=:runId, runNumber=:runNumber, status=:status, conclusion=:conclusion, htmlUrl=:htmlUrl, updatedAt=:updatedAt WHERE id=:id")
@@ -140,8 +175,8 @@ interface BuildDao {
 }
 
 @Database(
-    entities = [AgentProfile::class, AgentMessage::class, AgentTask::class, NexusProject::class, BuildRecord::class],
-    version = 2,
+    entities = [AgentProfile::class, AgentMessage::class, AgentTask::class, NexusProject::class, BuildRecord::class, OfficeCommand::class],
+    version = 3,
     exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {
@@ -161,9 +196,22 @@ abstract class NexusDatabase : RoomDatabase() {
                     completedAt INTEGER NOT NULL)""")
             }
         }
+        val MIGRATION_2_3 = object : androidx.room.migration.Migration(2, 3) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("""CREATE TABLE IF NOT EXISTS office_commands (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    request TEXT NOT NULL, projectId INTEGER NOT NULL,
+                    managerId INTEGER NOT NULL, skipMeeting INTEGER NOT NULL DEFAULT 0,
+                    status TEXT NOT NULL, transcript TEXT NOT NULL,
+                    optionsJson TEXT NOT NULL, chosenIndex INTEGER NOT NULL,
+                    stagesJson TEXT NOT NULL,
+                    createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)""")
+            }
+        }
     }
     abstract fun agents(): AgentDao
     abstract fun tasks(): TaskDao
     abstract fun projects(): ProjectDao
+    abstract fun commands(): CommandDao
     abstract fun builds(): BuildDao
 }
