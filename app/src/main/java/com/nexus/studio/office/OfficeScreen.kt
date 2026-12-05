@@ -132,6 +132,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                 office = office, actors = actors,
                 showLabels = ovm.showLabels, reducedMotion = ovm.reducedMotion || !ovm.animations,
                 perfMode = ovm.perfMode, initialZoom = ovm.zoom,
+                tickMs = ovm.tickIntervalMs, discussions = ovm.discussLines,
                 onAgentClick = { oa -> selected = oa },
                 onInspect = { t -> inspect = t },
                 modifier = Modifier.fillMaxSize(),
@@ -204,7 +205,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
         OfficeSettingsDialog(ovm) { showSettings = false }
     }
     if (showCommand) {
-        OfficeCommandDialog(vm, office, busy) { showCommand = false }
+        OfficeCommandDialog(vm, ovm, office, busy) { showCommand = false }
     }
 }
 
@@ -262,6 +263,7 @@ private fun OfficeMapView(
     office: OfficeState, actors: Map<Long, ActorState>,
     showLabels: Boolean, reducedMotion: Boolean, perfMode: Boolean,
     initialZoom: Float = 1f,
+    tickMs: Int = 120, discussions: Map<Long, String> = emptyMap(),
     onAgentClick: (OfficeAgent) -> Unit,
     onInspect: (InspectTarget) -> Unit,
     modifier: Modifier = Modifier,
@@ -273,7 +275,7 @@ private fun OfficeMapView(
     var camOffset by remember { mutableStateOf(Offset.Zero) }
     var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    // tick for animation frames (~8fps is enough for chibi loops)
+    // ~60fps redraw; actor positions interpolate between 120ms logic ticks
     LaunchedEffectTicker(perfMode) { nowMs = System.currentTimeMillis() }
 
     val latestAgents by rememberUpdatedState(office.agents)
@@ -315,7 +317,8 @@ private fun OfficeMapView(
                     filterQuality = FilterQuality.None)
                 drawRoomLabels(tm, s)
                 drawConnectors(office.events, actors, nowMs, s)
-                drawAgents(office.agents, actors, office.events, nowMs, reducedMotion, showLabels, tm, s)
+                drawAgents(office.agents, actors, office.events, nowMs, reducedMotion,
+                    showLabels, tm, s, tickMs, discussions)
             }
         }
 
@@ -353,7 +356,7 @@ private fun OfficeZoomButton(icon: androidx.compose.ui.graphics.vector.ImageVect
 private fun LaunchedEffectTicker(perfMode: Boolean, onTick: () -> Unit) {
     androidx.compose.runtime.LaunchedEffect(perfMode) {
         while (true) {
-            kotlinx.coroutines.delay(if (perfMode) 300 else 140)
+            kotlinx.coroutines.delay(if (perfMode) 100 else 16)
             onTick()
         }
     }
@@ -411,17 +414,22 @@ private fun DrawScope.drawAgents(
     agents: List<OfficeAgent>, actors: Map<Long, ActorState>,
     events: List<OfficeEvent>, now: Long, reducedMotion: Boolean, showLabels: Boolean,
     tm: androidx.compose.ui.text.TextMeasurer, s: Float,
+    tickMs: Int = 120, discussions: Map<Long, String> = emptyMap(),
 ) {
     val sorted = agents.sortedBy { actors[it.agent.id]?.y ?: 0f }
     for (oa in sorted) {
         val a = actors[oa.agent.id] ?: continue
-        val pose = pickPose(oa, a, now, reducedMotion)
+        // interpolate between logic ticks → smooth 60fps motion
+        val t = if (tickMs > 0) ((now - a.ft) / tickMs.toFloat()).coerceIn(0f, 1f) else 1f
+        val rx = a.fx + (a.x - a.fx) * t
+        val ry = a.fy + (a.y - a.fy) * t
+        val pose = pickPose(oa, a, now, reducedMotion, discussions)
         val sprite = OfficeArt.agentSprite(oa.archetype, pose)
         // idle sway + facing flip keep sprites from looking pasted-on
         val sway = if (!a.moving && !reducedMotion)
             kotlin.math.round(kotlin.math.sin(now / 300.0) * 1.2).toInt() else 0
-        val left = (a.x * OfficeMap.TILE - 8).toInt() + sway
-        val top = (a.y * OfficeMap.TILE + 8 - 22).toInt()
+        val left = (rx * OfficeMap.TILE - 8).toInt() + sway
+        val top = (ry * OfficeMap.TILE + 8 - 22).toInt()
         val alpha = if (oa.status == OfficeStatus.OFFLINE) 0.4f else 1f
         // soft contact shadow grounds the sprite on the floor
         drawOval(color = Color.Black.copy(alpha = 0.35f * alpha),
@@ -451,7 +459,7 @@ private fun DrawScope.drawAgents(
                         else NexusColors.TextPrimary,
                 fontSize = (8f / s).sp, fontWeight = FontWeight.Medium)
             val tw = tm.measure(label, style).size.width
-            val lx = a.x * OfficeMap.TILE - tw / 2f
+            val lx = rx * OfficeMap.TILE - tw / 2f
             val ly = top - 13f
             drawRoundRect(NexusColors.Surface.copy(alpha = 0.85f),
                 Offset(lx - 3f, ly - 1f), Size(tw + 6f, 11f),
@@ -468,7 +476,7 @@ private fun DrawScope.drawAgents(
                 fontSize = (7.5f / s).sp)
             val tw = tm.measure(text, style).size.width
             val bw = tw + 10f; val bh = 12f
-            val bx = (a.x * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
+            val bx = (rx * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
             val by = top - 30f
             drawRoundRect(color.copy(alpha = 0.95f), Offset(bx, by), Size(bw, bh),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f))
@@ -493,7 +501,7 @@ private fun DrawScope.drawAgents(
             }
             val tw = tm.measure(text, style).size.width
             val bw = (tw + 10f).coerceAtMost(120f); val bh = 12f
-            val bx = (a.x * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
+            val bx = (rx * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
             val by = top - 30f
             val col = officeStatusColor(oa.status)
             drawRoundRect(NexusColors.Surface.copy(alpha = 0.92f),
@@ -503,6 +511,23 @@ private fun DrawScope.drawAgents(
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
                 style = Stroke(width = 1f))
             drawText(tm, text, topLeft = Offset(bx + 5f, by + 2.5f), style = style)
+        } else if (discussions.containsKey(oa.agent.id)) {
+            // live meeting: show their latest real statement (or "thinking")
+            val line = discussions[oa.agent.id]?.take(48) ?: "…"
+            val style = TextStyle(color = NexusColors.TextPrimary,
+                fontSize = (7.5f / s).sp)
+            val tw = tm.measure(line, style).size.width
+            val bw = (tw + 10f).coerceAtMost(130f); val bh = 12f
+            val bx = (rx * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
+            val by = top - 30f
+            drawRoundRect(NexusColors.Surface.copy(alpha = 0.92f),
+                Offset(bx, by), Size(bw, bh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f))
+            drawRoundRect(NexusColors.Primary.copy(alpha = 0.8f),
+                Offset(bx, by), Size(bw, bh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
+                style = Stroke(width = 1f))
+            drawText(tm, line, topLeft = Offset(bx + 5f, by + 2.5f), style = style)
         } else if (oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE) {
             // ambient activity notification bubble
             val (text, col) = actBubble(a.act, now)
@@ -510,7 +535,7 @@ private fun DrawScope.drawAgents(
                 fontSize = (7.5f / s).sp)
             val tw = tm.measure(text, style).size.width
             val bw = (tw + 10f).coerceAtMost(120f); val bh = 12f
-            val bx = (a.x * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
+            val bx = (rx * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
             val by = top - 30f
             drawRoundRect(NexusColors.Surface.copy(alpha = 0.92f),
                 Offset(bx, by), Size(bw, bh),
@@ -528,7 +553,7 @@ private fun DrawScope.drawAgents(
             for (i in 0..2) {
                 val t = ((now / 500L + i * 2L) % 6L) / 6f
                 drawText(tm, "z",
-                    topLeft = Offset(a.x * OfficeMap.TILE + 8f + i * 3f,
+                    topLeft = Offset(rx * OfficeMap.TILE + 8f + i * 3f,
                         top - 4f - t * 18f),
                     style = zs.copy(color = Color(0xFF94A3B8).copy(alpha = (1f - t) * 0.9f)))
             }
@@ -554,9 +579,13 @@ private fun bubbleFor(
 }
 
 private fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
-                     reducedMotion: Boolean): OfficeArt.Pose {
+                     reducedMotion: Boolean,
+                     discussions: Map<Long, String> = emptyMap()): OfficeArt.Pose {
     if (reducedMotion) {
         if (a.moving) return OfficeArt.Pose.STAND
+        if (discussions.containsKey(oa.agent.id)) return OfficeArt.Pose.TALK
+        if (oa.status == OfficeStatus.IDLE && a.perchUntil > now)
+            return OfficeArt.Pose.SIT_A
         if (oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE)
             return when (a.act) {
                 IdleAct.SLEEP -> OfficeArt.Pose.SLEEP
@@ -580,6 +609,9 @@ private fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
         a.moving -> if (frame) OfficeArt.Pose.WALK_A else OfficeArt.Pose.WALK_B
         oa.status == OfficeStatus.COMPLETED -> OfficeArt.Pose.CELEBRATE
         oa.status == OfficeStatus.FAILED -> OfficeArt.Pose.FAIL
+        discussions.containsKey(oa.agent.id) -> OfficeArt.Pose.TALK
+        oa.status == OfficeStatus.IDLE && a.perchUntil > now ->
+            if (frame) OfficeArt.Pose.SIT_A else OfficeArt.Pose.SIT_B
         oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE -> when (a.act) {
             IdleAct.SLEEP -> OfficeArt.Pose.SLEEP
             IdleAct.GAME -> if (actFrame) OfficeArt.Pose.GAME else OfficeArt.Pose.TYPE_B
@@ -1380,9 +1412,12 @@ private fun OfficeSwitch(label: String, hint: String, value: Boolean, onChange: 
 // ================= COMMAND DIALOG (Gemini supervisor) =================
 
 @Composable
-private fun OfficeCommandDialog(vm: NexusViewModel, office: OfficeState, busy: String,
+private fun OfficeCommandDialog(vm: NexusViewModel, ovm: OfficeViewModel,
+                                office: OfficeState, busy: String,
                                 onDismiss: () -> Unit) {
     var text by remember { mutableStateOf("") }
+    var skipMeeting by remember { mutableStateOf(false) }
+    val meeting = ovm.meeting
     val agents = office.agents.map { it.agent }
     val boss = agents.firstOrNull { it.role == "architect" && it.enabled }
         ?: agents.firstOrNull { it.name.contains("gemini", true) && it.enabled }
@@ -1393,28 +1428,58 @@ private fun OfficeCommandDialog(vm: NexusViewModel, office: OfficeState, busy: S
         text = {
             Column {
                 Text(
-                    if (boss != null)
-                        "${boss.name} akan memecah instruksi jadi task dan menugaskan agent yang tepat (Auto-plan + Run)."
+                    if (meeting) "Rapat tim sedang berlangsung — agent berdiskusi soal project."
+                    else if (boss != null && !skipMeeting)
+                        "${boss.name} akan mengumpulkan tim untuk rapat dulu — tiap agent " +
+                            "memberi pendapat asli — lalu memecah jadi task (Auto-plan + Run)."
+                    else if (boss != null)
+                        "${boss.name} akan langsung memecah instruksi jadi task (Auto-plan + Run)."
                     else "Belum ada agent aktif — tambahkan agent dulu di tab Agents.",
                     style = MaterialTheme.typography.bodySmall,
                     color = NexusColors.TextSecondary)
+                if (boss != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Langsung eksekusi (skip rapat)",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = NexusColors.TextPrimary)
+                            Text("Tanpa diskusi tim dulu",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NexusColors.TextSecondary)
+                        }
+                        Switch(checked = skipMeeting, onCheckedChange = { skipMeeting = it },
+                            enabled = !meeting)
+                    }
+                }
                 Spacer(Modifier.height(10.dp))
                 OutlinedTextField(text, { text = it },
                     modifier = Modifier.fillMaxWidth(),
-                    placeholder = { Text("cth: Tambah fitur dark mode dan perbaiki crash di Settings",
+                    placeholder = { Text("cth: Buat aplikasi catatan dengan dark mode",
                         color = NexusColors.TextSecondary) },
                     maxLines = 4)
             }
         },
         confirmButton = {
             TextButton(onClick = {
-                if (boss != null && text.isNotBlank()) {
-                    vm.autoPlan(boss.id, text.trim())
-                    vm.runReadyTasks()
+                if (boss != null && text.isNotBlank() && !meeting) {
+                    val req = text.trim()
+                    if (skipMeeting) {
+                        vm.autoPlan(boss.id, req)
+                        vm.runReadyTasks()
+                    } else {
+                        ovm.startMeeting(req) { transcript ->
+                            val enriched = req + if (transcript.isBlank()) ""
+                                else "\n\n--- HASIL DISKUSI TIM ---\n$transcript"
+                            vm.autoPlan(boss.id, enriched)
+                            vm.runReadyTasks()
+                        }
+                    }
                 }
                 onDismiss()
-            }, enabled = boss != null && text.isNotBlank() && busy != "autoplan") {
-                Text("Kirim")
+            }, enabled = boss != null && text.isNotBlank() &&
+                busy != "autoplan" && !meeting) {
+                Text(if (meeting) "Rapat…" else "Kirim")
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Batal") } },

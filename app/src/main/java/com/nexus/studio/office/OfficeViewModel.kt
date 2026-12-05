@@ -11,12 +11,17 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.nexus.studio.NexusDatabaseHolder
 import com.nexus.studio.data.AgentProfile
+import com.nexus.studio.data.Settings
+import com.nexus.studio.network.AgentClient
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlin.math.sqrt
 import kotlin.random.Random
 
@@ -38,6 +43,11 @@ data class ActorState(
     var speedMul: Float = 1f,
     var dir: Int = 0,                          // -1 left, +1 right, 0 front
     var pauseUntil: Long = 0,
+    // render interpolation: position at last logic tick + tick timestamp
+    var fx: Float = 0f, var fy: Float = 0f, var ft: Long = 0,
+    // idle perch: walk to a seat, then sit for a while
+    var wantPerch: Boolean = false,
+    var perchUntil: Long = 0,
 )
 
 class OfficeViewModel(app: Application) : AndroidViewModel(app) {
@@ -45,6 +55,11 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     val db = NexusDatabaseHolder.get(app)
     private val engine = OfficeEngine()
     private val prefs = app.getSharedPreferences("nexus_office", Context.MODE_PRIVATE)
+    private val agentClient = AgentClient()
+    private val secrets = Settings(app)
+
+    /** Logic tick interval — rendering interpolates between ticks for 60fps. */
+    val tickIntervalMs: Int get() = if (perfMode) 200 else 120
 
     // ---------- office settings (isolated from main Settings) ----------
     var animations by mutableStateOf(prefs.getBoolean("anim", true))
@@ -134,9 +149,96 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     var gatherUntil by mutableStateOf(0L)
         private set
 
-    fun summon(roomId: String) {
+    fun summon(roomId: String, durationMs: Long = 45_000) {
         gatherRoom = roomId
-        gatherUntil = System.currentTimeMillis() + 45_000
+        gatherUntil = System.currentTimeMillis() + durationMs
+    }
+
+    // ---- team meeting: real LLM discussion before planning ----
+    var meeting by mutableStateOf(false)
+        private set
+    /** agentId -> latest thing they said (drives TALK pose + bubble). */
+    var discussLines by mutableStateOf<Map<Long, String>>(emptyMap())
+        private set
+    private var meetingOnDone: ((String) -> Unit)? = null
+
+    private fun postOfficeEvent(e: OfficeEvent) {
+        engine.postEvent(e)
+        lastInputs?.let { q ->
+            _office.value = engine.reduce(q.agents, q.tasks, q.builds, q.projects,
+                System.currentTimeMillis())
+        }
+    }
+
+    /**
+     * Real team meeting: every enabled agent calls its own chat endpoint in
+     * parallel and gives an independent take on [request]. Replies are posted
+     * to the office feed + head bubbles, then [onDone] gets the transcript.
+     */
+    fun startMeeting(request: String, onDone: (String) -> Unit) {
+        if (meeting) return
+        meeting = true
+        meetingOnDone = onDone
+        gatherRoom = "meeting"
+        gatherUntil = System.currentTimeMillis() + 150_000
+        discussLines = emptyMap()
+        postOfficeEvent(OfficeEvent(System.currentTimeMillis(), 0, "SYSTEM",
+            EventKind.SYSTEM, "Rapat tim — semua agent berkumpul membahas project"))
+        viewModelScope.launch {
+            val participants = _office.value.agents.filter { it.agent.enabled }
+            val said = HashMap<Long, Pair<String, String>>()   // id -> (name, line)
+            val jobs = participants.map { oa ->
+                async {
+                    val id = oa.agent.id
+                    val now = System.currentTimeMillis()
+                    discussLines = discussLines + (id to "…menyusun pendapat")
+                    postOfficeEvent(OfficeEvent(now, id, oa.agent.name,
+                        EventKind.MSG, "…menyusun pendapat soal project", 0))
+                    try {
+                        val reply = withTimeout(75_000) {
+                            agentClient.sendChat(
+                                oa.agent.baseUrl,
+                                secrets.agentKey(id).ifBlank { oa.agent.apiKey },
+                                oa.agent.model,
+                                listOf("system" to meetPrompt(oa),
+                                       "user" to request))
+                        }
+                        val line = reply.trim().replace(Regex("\\s+"), " ").take(400)
+                        said[id] = oa.agent.name to line
+                        discussLines = discussLines + (id to line)
+                        postOfficeEvent(OfficeEvent(System.currentTimeMillis(), id,
+                            oa.agent.name, EventKind.MSG, line.take(200), 0))
+                    } catch (e: Exception) {
+                        discussLines = discussLines +
+                            (id to "(tidak bisa dihubungi)")
+                        postOfficeEvent(OfficeEvent(System.currentTimeMillis(), id,
+                            oa.agent.name, EventKind.FAIL,
+                            "diskusi gagal: ${e.message?.take(60) ?: "timeout"}", 0))
+                    }
+                }
+            }
+            jobs.awaitAll()
+            val transcript = participants.mapNotNull { oa ->
+                said[oa.agent.id]?.let { "${it.first}: ${it.second}" }
+            }.joinToString("\n")
+            postOfficeEvent(OfficeEvent(System.currentTimeMillis(), 0, "SYSTEM",
+                EventKind.SYSTEM,
+                "Rapat selesai — ${said.size}/${participants.size} agent bicara"))
+            gatherRoom = null
+            meeting = false
+            discussLines = emptyMap()
+            meetingOnDone?.invoke(transcript)
+            meetingOnDone = null
+        }
+    }
+
+    private fun meetPrompt(oa: OfficeAgent): String = buildString {
+        append(oa.agent.systemPrompt.ifBlank {
+            "You are ${oa.agent.name}, ${oa.archetype.job} in an AI engineering team." })
+        append("\n\nYou are in a team meeting. A new project request was just announced. ")
+        append("Give YOUR independent take in 2-3 short sentences, Bahasa Indonesia, ")
+        append("concrete and honest — your role's perspective: strongest idea or main risk. ")
+        append("No markdown, no bullet lists, just speak like a teammate.")
     }
 
     private fun maybeBeep(st: OfficeState) {
@@ -194,6 +296,8 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
                 if (a.moving && Random.nextFloat() < 0.15f)
                     a.pauseUntil = now + Random.nextLong(350, 1_000)
             }
+            // snapshot position for render interpolation, then advance
+            a.fx = a.x; a.fy = a.y; a.ft = now
             // advance along path (~3 tiles/sec at 120 ms tick, per-agent speed)
             if (a.moving && a.path.isNotEmpty()) {
                 if (now >= a.pauseUntil) {
@@ -219,6 +323,11 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 a.moving = false
                 a.sit = sit && atTarget
+                // arrived at a chosen seat → perch (sit) for a while
+                if (a.wantPerch && a.path.isEmpty() && atTarget) {
+                    a.perchUntil = now + Random.nextLong(4_000, 9_000)
+                    a.wantPerch = false
+                }
             }
         }
         _actors.value = cur
@@ -272,14 +381,22 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
                     val spots = OfficeMap.actSpots(act).ifEmpty { homeSpots }
                     a.act = act
                     a.actUntil = now + Random.nextLong(14_000, 34_000)
+                    a.wantPerch = false
                     a.actSpot = if (act == IdleAct.CHAT)
                         Random.nextInt(3) * 2 + (oa.agent.id % 2).toInt()
                     else Random.nextInt(spots.size)
                     return spots[a.actSpot % spots.size] to false
                 }
-                // gentle ambient wander inside the home room
+                // gentle ambient wander inside the home room — sometimes to
+                // a seat so the agent sits for a while instead of pacing
                 if (!a.moving && a.path.isEmpty() && now >= a.nextWander) {
                     a.nextWander = now + Random.nextLong(10_000, 25_000)
+                    val seats = OfficeMap.seatSpots(oa.homeRoom)
+                    if (seats.isNotEmpty() && Random.nextFloat() < 0.3f) {
+                        a.wantPerch = true
+                        return seats[Random.nextInt(seats.size)] to false
+                    }
+                    a.wantPerch = false
                     val s = homeSpots[Random.nextInt(homeSpots.size)]
                     return s to false
                 }

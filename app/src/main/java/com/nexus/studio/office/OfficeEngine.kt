@@ -24,6 +24,9 @@ class OfficeEngine {
         while (events.size > MAX_EVENTS) events.removeLast()
     }
 
+    /** Post a VM-generated event (e.g. meeting chatter) into the feed. */
+    fun postEvent(e: OfficeEvent) = push(e)
+
     fun reduce(
         agents: List<AgentProfile>,
         tasks: List<AgentTask>,

@@ -332,6 +332,20 @@ object OfficeMap {
         return out.ifEmpty { listOf(r.cx to r.cy) }
     }
 
+    /** Tiles where an agent can plausibly sit (desk chairs, meeting chairs,
+     *  sofa fronts, lounge seats) — used for idle "perch" behavior. */
+    fun seatSpots(roomId: String): List<Pair<Int, Int>> {
+        val out = deskSlots.filter { it.room == roomId }
+            .map { it.x to it.y }.toMutableList()
+        when (roomId) {
+            "meeting" -> out += listOf(
+                21 to 15, 23 to 15, 25 to 15, 21 to 18, 23 to 18, 25 to 18)
+            "break" -> out += breakSeats + listOf(39 to 18, 41 to 18)
+            "plaza" -> out += listOf(26 to 28, 27 to 28, 20 to 27, 21 to 27)
+        }
+        return out
+    }
+
     /** Break-room tiles agents walk to when celebrating (in front of sofa). */
     val breakSeats = listOf(36 to 16, 37 to 16, 38 to 16, 39 to 16, 40 to 16)
 
