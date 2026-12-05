@@ -444,6 +444,7 @@ private fun OfficeMapView(
     modifier: Modifier = Modifier,
 ) {
     val mapImg = remember { OfficeArt.renderMap() }
+    val mapFull = remember { OfficeArt.renderMapFull() }
     val tm = rememberTextMeasurer()
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     var camScale by remember { mutableFloatStateOf(initialZoom) }
@@ -531,7 +532,7 @@ private fun OfficeMapView(
 
         // mini-map: live overview of the whole HQ, bottom-left corner
         Image(
-            bitmap = mapImg, contentDescription = "Peta kantor",
+            bitmap = mapFull, contentDescription = "Peta kantor",
             contentScale = ContentScale.FillBounds,
             modifier = Modifier.align(Alignment.BottomStart)
                 .padding(start = 10.dp, bottom = controlsLift + 46.dp)
@@ -757,6 +758,23 @@ private fun DrawScope.drawConnectors(
     }
 }
 
+/** Per-agent resolved draw state for one frame (interpolated position,
+ *  pose, sprite placement). */
+private data class AgentDraw(
+    val oa: OfficeAgent, val a: ActorState,
+    val rx: Float, val ry: Float,
+    val pose: OfficeArt.Pose,
+    val left: Int, val top: Int, val alpha: Float,
+)
+
+/** Depth key for the y-sorted world pass: furniture sorts by footprint
+ *  bottom edge, agents by foot position. */
+private fun Any.worldDepth(): Float = when (this) {
+    is OfficeMap.Furniture -> (y + h) * OfficeMap.TILE.toFloat()
+    is AgentDraw -> ry * OfficeMap.TILE + 8f
+    else -> 0f
+}
+
 private fun DrawScope.drawAgents(
     agents: List<OfficeAgent>, actors: Map<Long, ActorState>,
     events: List<OfficeEvent>, now: Long, reducedMotion: Boolean, showLabels: Boolean,
@@ -764,36 +782,64 @@ private fun DrawScope.drawAgents(
     tickMs: Int = 120, discussions: Map<Long, String> = emptyMap(),
     emotes: Map<Long, Pair<String, Long>> = emptyMap(),
 ) {
-    val sorted = agents.sortedBy { actors[it.agent.id]?.y ?: 0f }
-    for (oa in sorted) {
-        val a = actors[oa.agent.id] ?: continue
+    // ---- pass 1: resolve every agent's sprite state for this frame ----
+    val draws = agents.mapNotNull { oa ->
+        val a = actors[oa.agent.id] ?: return@mapNotNull null
         // interpolate between logic ticks → smooth 60fps motion
         val t = if (tickMs > 0) ((now - a.ft) / tickMs.toFloat()).coerceIn(0f, 1f) else 1f
         val rx = a.fx + (a.x - a.fx) * t
         val ry = a.fy + (a.y - a.fy) * t
         val pose = pickPose(oa, a, now, reducedMotion, discussions)
-        val sprite = OfficeArt.agentSprite(oa.archetype, pose, seed = oa.agent.id)
-        // idle sway + facing flip keep sprites from looking pasted-on
+        // idle sway keeps sprites from looking pasted-on
         val sway = if (!a.moving && !reducedMotion)
             kotlin.math.round(kotlin.math.sin(now / 300.0) * 1.2).toInt() else 0
         val left = (rx * OfficeMap.TILE - 8).toInt() + sway
-        val top = (ry * OfficeMap.TILE + 8 - 22).toInt()
+        val top = (ry * OfficeMap.TILE + 8 - OfficeArt.AGENT_H).toInt()
         val alpha = if (oa.status == OfficeStatus.OFFLINE) 0.4f else 1f
-        // soft contact shadow grounds the sprite on the floor
-        drawOval(color = Color.Black.copy(alpha = 0.35f * alpha),
-            topLeft = Offset(left + 1f, top + 19f), size = Size(14f, 4f))
-        if (a.dir < 0) {
-            withTransform({ scale(-1f, 1f, pivot = Offset(left + 8f, 0f)) }) {
-                drawImage(sprite, dstOffset = IntOffset(left, top),
-                    dstSize = IntSize(16, 22), alpha = alpha,
-                    filterQuality = FilterQuality.None)
-            }
-        } else {
-            drawImage(sprite, dstOffset = IntOffset(left, top),
-                dstSize = IntSize(16, 22), alpha = alpha,
+        AgentDraw(oa, a, rx, ry, pose, left, top, alpha)
+    }
+
+    // ---- pass 2: one y-sorted world — furniture and agents share a single
+    // depth pass so characters walk behind AND in front of furniture ----
+    val world = ArrayList<Any>(OfficeMap.furniture.size + draws.size)
+    for (f in OfficeMap.furniture) if (!OfficeArt.isFlatDecal(f.kind)) world += f
+    world += draws
+    world.sortWith(compareBy({ it.worldDepth() }, { if (it is AgentDraw) 1 else 0 }))
+    for (it in world) when (it) {
+        is OfficeMap.Furniture -> {
+            val pad = OfficeArt.spritePad(it)
+            drawImage(OfficeArt.furnitureSprite(it),
+                dstOffset = IntOffset(it.x * OfficeMap.TILE, it.y * OfficeMap.TILE - pad),
+                dstSize = IntSize(it.w * OfficeMap.TILE, it.h * OfficeMap.TILE + pad),
                 filterQuality = FilterQuality.None)
         }
+        is AgentDraw -> {
+            val sprite = OfficeArt.agentSprite(it.oa.archetype, it.pose,
+                dir = it.a.dir, seed = it.oa.agent.id)
+            // soft contact shadow grounds the sprite on the floor
+            drawOval(color = Color.Black.copy(alpha = 0.35f * it.alpha),
+                topLeft = Offset(it.left + 1f, it.top + OfficeArt.AGENT_H - 4f),
+                size = Size(14f, 4f))
+            drawImage(sprite, dstOffset = IntOffset(it.left, it.top),
+                dstSize = IntSize(OfficeArt.AGENT_W, OfficeArt.AGENT_H),
+                alpha = it.alpha, filterQuality = FilterQuality.None)
+        }
+    }
 
+    // ---- pass 3: overlays — pips, name labels, bubbles, emotes, zzz ----
+    for (d in draws) drawAgentOverlay(d, events, now, reducedMotion, showLabels, tm, s,
+        discussions, emotes)
+}
+
+private fun DrawScope.drawAgentOverlay(
+    d: AgentDraw, events: List<OfficeEvent>, now: Long, reducedMotion: Boolean,
+    showLabels: Boolean, tm: androidx.compose.ui.text.TextMeasurer, s: Float,
+    discussions: Map<Long, String>, emotes: Map<Long, Pair<String, Long>>,
+) {
+    val oa = d.oa; val a = d.a
+    val rx = d.rx; val ry = d.ry
+    val left = d.left; val top = d.top
+    run {
         // status pip above head
         val pipColor = officeStatusColor(oa.status)
         drawRoundRect(pipColor, Offset(left + 4f, top - 4f), Size(8f, 3f),
@@ -1056,8 +1102,8 @@ private fun hitAgent(
     for (oa in agents) {
         val a = actors[oa.agent.id] ?: continue
         val left = a.x * OfficeMap.TILE - 8
-        val top = a.y * OfficeMap.TILE + 8 - 22
-        if (wx in left..left + 16 && wy in top..top + 22) {
+        val top = a.y * OfficeMap.TILE + 8 - OfficeArt.AGENT_H
+        if (wx in left..left + 16 && wy in top..top + OfficeArt.AGENT_H) {
             val d = (wx - (left + 8)) * (wx - (left + 8)) + (wy - (top + 11)) * (wy - (top + 11))
             if (d < bestD) { bestD = d; best = oa }
         }
@@ -1119,6 +1165,9 @@ private fun furnKindLabel(k: OfficeMap.FurnKind): String = when (k) {
     OfficeMap.FurnKind.RUG -> "KARPET"
     OfficeMap.FurnKind.LOCKER -> "LOKER"
     OfficeMap.FurnKind.WHITEBOARD -> "PAPAN TULIS"
+    OfficeMap.FurnKind.TREE -> "POHON KANTOR"
+    OfficeMap.FurnKind.FOUNTAIN -> "AIR MANCUR"
+    OfficeMap.FurnKind.VENDING -> "MESIN JAJANAN"
 }
 
 private fun furnFlavor(k: OfficeMap.FurnKind): String = when (k) {
@@ -1137,6 +1186,9 @@ private fun furnFlavor(k: OfficeMap.FurnKind): String = when (k) {
     OfficeMap.FurnKind.RUG -> "Karpet — mengurangi nyeri punggung agent."
     OfficeMap.FurnKind.LOCKER -> "Loker — isinya adalah urusan tim masing-masing."
     OfficeMap.FurnKind.WHITEBOARD -> "Papan tulis — saksi bisu diskusi larut malam."
+    OfficeMap.FurnKind.TREE -> "Pohon kantor — oksigen untuk pikiran agent."
+    OfficeMap.FurnKind.FOUNTAIN -> "Air mancur plaza — white noise favorit deep work."
+    OfficeMap.FurnKind.VENDING -> "Mesin janjanan — emergency rations untuk crunch time."
 }
 
 private fun roomPurpose(id: String?): String = when (id) {

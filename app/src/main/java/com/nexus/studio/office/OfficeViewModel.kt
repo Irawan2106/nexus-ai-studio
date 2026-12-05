@@ -50,7 +50,7 @@ data class ActorState(
     var actSpot: Int = 0,
     // human-ish movement
     var speedMul: Float = 1f,
-    var dir: Int = 0,                          // -1 left, +1 right, 0 front
+    var dir: Int = 0,     // facing: 0=front(S) 1=right(E) 2=back(N) 3=left(W)
     var pauseUntil: Long = 0,
     // render interpolation: position at last logic tick + tick timestamp
     var fx: Float = 0f, var fy: Float = 0f, var ft: Long = 0,
@@ -863,14 +863,21 @@ $discussion"""
                     } else {
                         a.x += dx / dist * step
                         a.y += dy / dist * step
-                        // face travel direction (horizontal-dominant steps)
-                        if (kotlin.math.abs(dx) > kotlin.math.abs(dy) * 0.6f)
-                            a.dir = if (dx > 0) 1 else -1
+                        // face travel direction — dominant axis, 4-way
+                        if (kotlin.math.abs(dx) > kotlin.math.abs(dy))
+                            a.dir = if (dx > 0) 1 else 3
+                        else
+                            a.dir = if (dy > 0) 0 else 2
                     }
                 }
             } else {
                 a.moving = false
                 a.sit = sit && atTarget
+                // seated agents face whatever they're sitting at (desk, table…)
+                if (a.sit) {
+                    val fd = OfficeMap.faceDir(a.x.toInt(), a.y.toInt())
+                    if (fd >= 0) a.dir = fd
+                }
                 // arrived at a chosen seat → perch (sit) for a while
                 if (a.wantPerch && a.path.isEmpty() && atTarget) {
                     a.perchUntil = now + Random.nextLong(4_000, 9_000)

@@ -123,7 +123,8 @@ object OfficeMap {
 
     enum class FurnKind {
         DESK, CHAIR, SOFA, COFFEE, PLANT, SHELF, BOARD, TABLE, SCREEN,
-        HOLO, SERVER, NEON, RUG, LOCKER, WHITEBOARD
+        HOLO, SERVER, NEON, RUG, LOCKER, WHITEBOARD,
+        TREE, FOUNTAIN, VENDING
     }
 
     data class Furniture(
@@ -273,6 +274,11 @@ object OfficeMap {
         furn(FurnKind.PLANT, 41, 25, 1, 1, "plaza")
         furn(FurnKind.PLANT, 17, 25, 1, 1, "plaza")
         furn(FurnKind.NEON, 30, 25, 10, 1, "plaza", blocking = false)
+        // landmarks: courtyard trees + central fountain + vending corner
+        furn(FurnKind.TREE, 18, 15, 2, 2, "plaza")
+        furn(FurnKind.TREE, 39, 15, 2, 2, "plaza")
+        furn(FurnKind.FOUNTAIN, 30, 16, 2, 2, "plaza")
+        furn(FurnKind.VENDING, 41, 24, 1, 1, "plaza")
 
         // ---------- PROJECT DISPLAY gallery (x17-41, y27-28) ----------
         desk("display", 30, 27, 2, 31, 28)
@@ -305,6 +311,7 @@ object OfficeMap {
         furn(FurnKind.WHITEBOARD, 10, 25, 2, 1, "lounge", blocking = false) // notes
         furn(FurnKind.PLANT, 2, 33, 1, 1, "lounge")
         furn(FurnKind.PLANT, 13, 26, 1, 1, "lounge")
+        furn(FurnKind.VENDING, 2, 25, 1, 1, "lounge")
         furn(FurnKind.RUG, 5, 31, 5, 2, "lounge", blocking = false)
         furn(FurnKind.NEON, 3, 34, 10, 1, "lounge", blocking = false)
 
@@ -316,6 +323,8 @@ object OfficeMap {
         listOf(23, 24).forEach { furn(FurnKind.CHAIR, it, 30, 1, 1, "break", blocking = false) }
         furn(FurnKind.PLANT, 18, 30, 1, 1, "break")
         furn(FurnKind.PLANT, 28, 34, 1, 1, "break")
+        furn(FurnKind.VENDING, 18, 34, 1, 1, "break")
+        furn(FurnKind.VENDING, 27, 30, 1, 1, "break")
         furn(FurnKind.RUG, 20, 32, 4, 2, "break", blocking = false)
         furn(FurnKind.NEON, 19, 34, 9, 1, "break", blocking = false)
 
@@ -442,6 +451,32 @@ object OfficeMap {
 
     /** Break-room tiles agents walk to when celebrating (in front of sofa). */
     val breakSeats = listOf(20 to 32, 21 to 32, 22 to 32, 23 to 30, 24 to 30)
+
+    /** True for walkable-type tiles (floor or door), ignoring furniture. */
+    fun isOpenTile(x: Int, y: Int): Boolean {
+        if (!inBounds(x, y)) return false
+        val t = tile[idx(x, y)]
+        return t == FLOOR || t == DOOR
+    }
+
+    /** Which way a seated/standing agent at (x,y) should face: toward the
+     *  nearest furniture piece. Returns 0=front(S) 1=right(E) 2=back(N)
+     *  3=left(W), or -1 when nothing is nearby (keep current facing). */
+    fun faceDir(x: Int, y: Int): Int {
+        var best: Furniture? = null; var bestD = Float.MAX_VALUE
+        for (f in furniture) {
+            if (!f.blocking) continue
+            val fx = f.x + f.w / 2f; val fy = f.y + f.h / 2f
+            val dx = fx - (x + 0.5f); val dy = fy - (y + 0.5f)
+            val d = dx * dx + dy * dy
+            if (d < bestD && d < 9f) { bestD = d; best = f }
+        }
+        val f = best ?: return -1
+        val dx = (f.x + f.w / 2f) - (x + 0.5f)
+        val dy = (f.y + f.h / 2f) - (y + 0.5f)
+        return if (kotlin.math.abs(dx) > kotlin.math.abs(dy))
+            (if (dx > 0) 1 else 3) else (if (dy > 0) 0 else 2)
+    }
 
     /** Nearest walkable tile to (x,y), scanning outward — used for targets. */
     fun nearestWalkable(x: Int, y: Int, maxR: Int = 4): Pair<Int, Int> {
