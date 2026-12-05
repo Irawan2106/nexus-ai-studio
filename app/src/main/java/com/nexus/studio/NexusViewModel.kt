@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.gson.JsonObject
+import com.nexus.studio.data.AgentEvent
 import com.nexus.studio.data.AgentMessage
 import com.nexus.studio.data.AgentProfile
 import com.nexus.studio.data.AgentTask
@@ -51,6 +52,30 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
     private val _notice = MutableStateFlow("")
     val notice: StateFlow<String> = _notice
     private fun say(msg: String) { _notice.value = msg }
+
+    /** Insert a task AND emit TASK_CREATED — keeps the event feed complete
+     *  no matter which flow created the task. */
+    private suspend fun insertTaskEv(t: AgentTask): Long {
+        val id = db.tasks().insertTask(t)
+        ev("TASK_CREATED", agentId = t.agentId, projectId = t.projectId, taskId = id,
+            status = t.status, desc = t.title.take(200),
+            meta = """{"priority":${t.priority}}""")
+        return id
+    }
+
+    /** Unified ecosystem event (agent_events) — single source for Office,
+     *  Observer, Timeline and Task Board. Never throws, never stores secrets. */
+    private suspend fun ev(
+        type: String, agentId: Long = 0, projectId: Long = 0, taskId: Long = 0,
+        commandId: Long = 0, status: String = "", desc: String = "", meta: String = "",
+    ) {
+        runCatching {
+            db.events().insertEvent(AgentEvent(
+                agentId = agentId, projectId = projectId, taskId = taskId,
+                commandId = commandId, eventType = type, status = status,
+                description = desc.take(500), metadata = meta.take(2000)))
+        }
+    }
 
     // In-flight agent HTTP jobs so cancel actually aborts the request.
     private val agentJobs = mutableMapOf<Long, Job>()
@@ -152,6 +177,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 ?: return@launch
             db.agents().setStatus(agentId, "working")
             db.agents().insertMessage(AgentMessage(agentId = agentId, role = "user", content = text))
+            ev("AGENT_MESSAGE", agentId = agentId, status = "user", desc = text.take(200))
             try {
                 val history = db.agents().messages(agentId).first()
                     .takeLast(30)
@@ -169,6 +195,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 val apiKey = settings.agentKey(agentId).ifBlank { agent.apiKey }
                 val reply = agentClient.sendChat(agent.baseUrl, apiKey, agent.model, history)
                 db.agents().insertMessage(AgentMessage(agentId = agentId, role = "assistant", content = reply))
+                ev("AGENT_MESSAGE", agentId = agentId, status = "assistant", desc = reply.take(200))
                 db.agents().setStatus(agentId, "done")
             } catch (e: CancellationException) {
                 db.agents().setStatus(agentId, "cancelled")
@@ -287,6 +314,9 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                     htmlUrl = r.get("html_url")?.asString ?: "",
                 )
                 db.builds().insertBuild(build)
+                ev("BUILD_TRIGGERED", projectId = project.id, status = "queued",
+                    desc = "Build #${build.runNumber}",
+                    meta = """{"runId":${build.runId},"repo":"${project.repoFullName}"}""")
                 say("Build #${build.runNumber} ter-trigger")
                 onResult(build)
             } catch (e: Exception) {
@@ -365,6 +395,12 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                                 sawActivity = true
                                 db.builds().updateBuild(b.id, b.runId, b.runNumber, status, conclusion, b.htmlUrl,
                                     System.currentTimeMillis())
+                                if (status == "completed") {
+                                    ev(if (conclusion == "success") "BUILD_COMPLETED" else "BUILD_FAILED",
+                                        projectId = project.id, status = conclusion,
+                                        desc = "Build #${b.runNumber} ${project.name}",
+                                        meta = """{"runId":${b.runId},"conclusion":"$conclusion"}""")
+                                }
                                 if (status == "completed" && conclusion == "failure" && b.conclusion != "failure") {
                                     autoFixBuild(project, b.copy(status = status, conclusion = conclusion))
                                 } else if (status == "completed" && conclusion == "success") {
@@ -586,7 +622,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
 
     // ================= TASK ORCHESTRATION =================
 
-    fun addTask(t: AgentTask) = viewModelScope.launch { db.tasks().insertTask(t) }
+    fun addTask(t: AgentTask) = viewModelScope.launch { insertTaskEv(t) }
     fun deleteTask(id: Long) = viewModelScope.launch { db.tasks().deleteTask(id) }
 
     /** Dispatch all tasks whose dependencies are completed — every free agent can work in parallel. */
@@ -674,10 +710,15 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                     if (attempt > 1) {
                         db.tasks().updateTask(taskId, "running", agent.id, 20,
                             "Fallback → ${agent.name} (percobaan $attempt)", task.startedAt, 0)
+                        ev("TASK_ASSIGNED", agentId = agent.id, projectId = task.projectId,
+                            taskId = taskId, status = "running",
+                            desc = "fallback → ${agent.name} (attempt $attempt)")
                         db.agents().insertMessage(AgentMessage(agentId = agent.id, role = "system",
                             content = "[task #$taskId] fallback dari agent sebelumnya ($lastError)"))
                     } else {
                         db.tasks().updateTask(taskId, "running", agent.id, 10, "", System.currentTimeMillis(), 0)
+                        ev("TASK_STARTED", agentId = agent.id, projectId = task.projectId,
+                            taskId = taskId, status = "running", desc = task.title.take(200))
                     }
                     db.agents().setStatus(agent.id, "working")
                     agentJobs[agent.id] = coroutineContext.job
@@ -689,8 +730,13 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                         } ?: throw RuntimeException("agent timeout 10 menit")
                         db.tasks().updateTask(taskId, "completed", agent.id, 100, outcome.summary.take(4000),
                             task.startedAt, System.currentTimeMillis())
+                        ev("TASK_COMPLETED", agentId = agent.id, projectId = task.projectId,
+                            taskId = taskId, status = "completed", desc = task.title.take(200))
                         db.agents().insertMessage(AgentMessage(agentId = agent.id, role = "assistant",
                             content = "[task #$taskId] ${task.title}\n\n${outcome.agentReply}"))
+                        ev("AGENT_MESSAGE", agentId = agent.id, projectId = task.projectId,
+                            taskId = taskId, status = "assistant",
+                            desc = "[task #$taskId] ${outcome.agentReply.take(180)}")
                         db.agents().setStatus(agent.id, "done")
                         val isRebuild = taskId in rebuildAfterTask
                         if (!isRebuild) maybeAutoBuild(task.projectId)
@@ -707,6 +753,8 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                     } catch (e: CancellationException) {
                         db.tasks().updateTask(taskId, "cancelled", agent.id, 0,
                             "Dibatalkan", task.startedAt, System.currentTimeMillis())
+                        ev("TASK_CANCELLED", agentId = agent.id, projectId = task.projectId,
+                            taskId = taskId, status = "cancelled", desc = task.title.take(200))
                         db.agents().setStatus(agent.id, "cancelled")
                         throw e
                     } catch (e: Exception) {
@@ -746,6 +794,8 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
     private suspend fun failTask(taskId: Long, agentId: Long, reason: String) {
         val task = db.tasks().byId(taskId) ?: return
         db.tasks().updateTask(taskId, "failed", agentId, 0, reason, task.startedAt, System.currentTimeMillis())
+        ev("TASK_FAILED", agentId = agentId, projectId = task.projectId, taskId = taskId,
+            status = "failed", desc = "${task.title.take(150)} — ${reason.take(200)}")
     }
 
     /** Pick next enabled agent: same role first, then any other enabled agent not currently working. */
@@ -798,6 +848,9 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 if (pct > lastPct) {
                     lastPct = pct
                     db.tasks().updateProgress(task.id, "running", pct)
+                    ev("TASK_PROGRESS", agentId = agent.id, projectId = task.projectId,
+                        taskId = task.id, status = "running", desc = "${pct}%",
+                        meta = """{"progress":$pct}""")
                 }
             }
         }
@@ -842,6 +895,9 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                             commitRepoFile(project, path, content,
                                 "task #${task.id}: ${task.title.take(60)}")
                             committed += path
+                            ev("FILE_COMMITTED", agentId = agent.id, projectId = project.id,
+                                taskId = task.id, status = "committed",
+                                desc = path, meta = """{"repo":"${project.repoFullName}"}""")
                         } catch (e: Exception) {
                             errors += "$path: ${e.message}"
                         }
@@ -1032,7 +1088,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                     }
                 } catch (_: Exception) { }
             }
-            val taskId = db.tasks().insertTask(AgentTask(
+            val taskId = insertTaskEv(AgentTask(
                 projectId = project.id,
                 agentId = agent.id,
                 title = "Auto-fix build #${build.runNumber}",
@@ -1091,7 +1147,7 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
             if (projectId != 0L) {
                 val architect = all.firstOrNull { it.role == "architect" && it.enabled }
                     ?: all.firstOrNull { it.enabled }
-                contractId = db.tasks().insertTask(AgentTask(
+                contractId = insertTaskEv(AgentTask(
                     title = "API Contract",
                     description = "Analyze this request and produce the shared API contract for the whole project. " +
                         "Output MUST be a single ===FILE: API_CONTRACT.md=== block containing: package name, " +
@@ -1110,7 +1166,7 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
                     else all.firstOrNull { it.role == role && it.enabled }
                         ?: all.firstOrNull { it.enabled }
                 val prio = try { o.get("priority")?.asInt?.coerceIn(1, 3) } catch (_: Exception) { null } ?: 2
-                val id = db.tasks().insertTask(AgentTask(
+                val id = insertTaskEv(AgentTask(
                     title = o.s("title") ?: "Task ${i+1}",
                     description = o.s("description") ?: "",
                     agentId = assignee?.id ?: 0,
@@ -1183,7 +1239,7 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
         if (projectId != 0L) {
             val architect = all.firstOrNull { it.role == "architect" && it.enabled }
                 ?: all.firstOrNull { it.enabled }
-            contractId = db.tasks().insertTask(AgentTask(
+            contractId = insertTaskEv(AgentTask(
                 title = "API Contract",
                 description = "Analyze this request and produce the shared API contract for the whole project. " +
                     "Output MUST be a single ===FILE: API_CONTRACT.md=== block containing: package name, " +
@@ -1199,7 +1255,7 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
         for (i in 0 until arr.size()) {
             val o = arr.get(i).asJsonObject
             val role = o.s("role") ?: "backend"
-            val id = db.tasks().insertTask(AgentTask(
+            val id = insertTaskEv(AgentTask(
                 title = o.s("title") ?: "Stage ${i + 1}",
                 description = (o.s("description") ?: "") +
                     "\n\n--- RENCANA TERPILIH ---\n$request" +
@@ -1336,7 +1392,7 @@ object NexusDatabaseHolder {
     fun get(app: Application): NexusDatabase =
         instance ?: synchronized(this) {
             instance ?: androidx.room.Room.databaseBuilder(app, NexusDatabase::class.java, "nexus.db")
-                .addMigrations(NexusDatabase.MIGRATION_1_2, NexusDatabase.MIGRATION_2_3)
+                .addMigrations(NexusDatabase.MIGRATION_1_2, NexusDatabase.MIGRATION_2_3, NexusDatabase.MIGRATION_3_4)
                 .build().also { instance = it }
         }
 }

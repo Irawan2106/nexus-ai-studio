@@ -91,6 +91,30 @@ data class OfficeCommand(
     val updatedAt: Long = System.currentTimeMillis(),
 )
 
+/**
+ * Unified ecosystem event (NEXUS HQ spec Part 14). Every module — Office,
+ * Observer, Timeline, Task Board, Activity Feed — reads this single source.
+ * Never store credentials or secrets in metadata.
+ */
+@Entity(tableName = "agent_events")
+data class AgentEvent(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val agentId: Long = 0,
+    val projectId: Long = 0,
+    val taskId: Long = 0,
+    val commandId: Long = 0,
+    /** TASK_CREATED|TASK_ASSIGNED|TASK_STARTED|TASK_PROGRESS|TASK_COMPLETED|
+     *  TASK_FAILED|TASK_CANCELLED|TASK_WAITING|AGENT_MESSAGE|FILE_COMMITTED|
+     *  BUILD_TRIGGERED|BUILD_COMPLETED|BUILD_FAILED|COMMAND_RECEIVED|
+     *  MEETING_STARTED|PLAN_PROPOSED|PLAN_CHOSEN|AGENT_STATUS|SYSTEM */
+    val eventType: String,
+    val status: String = "",
+    val description: String = "",
+    /** arbitrary JSON context (file path, diff stats, run id, …) */
+    val metadata: String = "",
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
 @Entity(tableName = "builds")
 data class BuildRecord(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -162,6 +186,25 @@ interface CommandDao {
 }
 
 @Dao
+interface EventDao {
+    @Insert suspend fun insertEvent(e: AgentEvent): Long
+    @Query("SELECT * FROM agent_events ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    fun recentEvents(limit: Int = 300): Flow<List<AgentEvent>>
+    @Query("SELECT * FROM agent_events WHERE agentId=:agentId ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    fun eventsForAgent(agentId: Long, limit: Int = 200): Flow<List<AgentEvent>>
+    @Query("SELECT * FROM agent_events WHERE projectId=:projectId ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    fun eventsForProject(projectId: Long, limit: Int = 300): Flow<List<AgentEvent>>
+    @Query("SELECT * FROM agent_events WHERE taskId=:taskId ORDER BY createdAt ASC, id ASC")
+    fun eventsForTask(taskId: Long): Flow<List<AgentEvent>>
+    @Query("SELECT * FROM agent_events WHERE eventType=:type ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    fun eventsOfType(type: String, limit: Int = 200): Flow<List<AgentEvent>>
+    @Query("SELECT * FROM agent_events WHERE createdAt >= :since ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    fun eventsSince(since: Long, limit: Int = 300): Flow<List<AgentEvent>>
+    @Query("DELETE FROM agent_events WHERE id IN (SELECT id FROM agent_events ORDER BY createdAt DESC, id DESC LIMIT -1 OFFSET :keep)")
+    suspend fun prune(keep: Int = 5000)
+}
+
+@Dao
 interface BuildDao {
     @Insert suspend fun insertBuild(b: BuildRecord): Long
     @Query("UPDATE builds SET runId=:runId, runNumber=:runNumber, status=:status, conclusion=:conclusion, htmlUrl=:htmlUrl, updatedAt=:updatedAt WHERE id=:id")
@@ -175,8 +218,8 @@ interface BuildDao {
 }
 
 @Database(
-    entities = [AgentProfile::class, AgentMessage::class, AgentTask::class, NexusProject::class, BuildRecord::class, OfficeCommand::class],
-    version = 3,
+    entities = [AgentProfile::class, AgentMessage::class, AgentTask::class, NexusProject::class, OfficeCommand::class, AgentEvent::class, BuildRecord::class],
+    version = 4,
     exportSchema = false
 )
 abstract class NexusDatabase : RoomDatabase() {
@@ -208,10 +251,30 @@ abstract class NexusDatabase : RoomDatabase() {
                     createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL)""")
             }
         }
+        val MIGRATION_3_4 = object : androidx.room.migration.Migration(3, 4) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("""CREATE TABLE IF NOT EXISTS agent_events (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                    agentId INTEGER NOT NULL DEFAULT 0,
+                    projectId INTEGER NOT NULL DEFAULT 0,
+                    taskId INTEGER NOT NULL DEFAULT 0,
+                    commandId INTEGER NOT NULL DEFAULT 0,
+                    eventType TEXT NOT NULL,
+                    status TEXT NOT NULL DEFAULT '',
+                    description TEXT NOT NULL DEFAULT '',
+                    metadata TEXT NOT NULL DEFAULT '',
+                    createdAt INTEGER NOT NULL)""")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_events_createdAt ON agent_events(createdAt)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_events_agentId ON agent_events(agentId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_events_projectId ON agent_events(projectId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_events_taskId ON agent_events(taskId)")
+            }
+        }
     }
     abstract fun agents(): AgentDao
     abstract fun tasks(): TaskDao
     abstract fun projects(): ProjectDao
     abstract fun commands(): CommandDao
+    abstract fun events(): EventDao
     abstract fun builds(): BuildDao
 }

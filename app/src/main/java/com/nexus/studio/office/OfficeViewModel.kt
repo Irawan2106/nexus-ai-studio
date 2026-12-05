@@ -13,6 +13,7 @@ import com.nexus.studio.Keeper
 import com.nexus.studio.NexusDatabaseHolder
 import com.nexus.studio.ViewModelHolder
 import com.nexus.studio.data.AgentProfile
+import com.nexus.studio.data.AgentEvent
 import com.nexus.studio.data.OfficeCommand
 import com.nexus.studio.data.Settings
 import com.google.gson.JsonObject
@@ -290,6 +291,23 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun nexus() = ViewModelHolder.nexus(getApplication())
 
+    private suspend fun evCmd(id: Long, status: String, desc: String = "", meta: String = "") {
+        runCatching {
+            val cur = db.commands().byId(id)
+            val type = when (status) {
+                "meeting" -> "MEETING_STARTED"
+                "proposing" -> "PLAN_PROPOSED"
+                "approved" -> "PLAN_CHOSEN"
+                else -> "COMMAND_STATUS"
+            }
+            db.events().insertEvent(AgentEvent(
+                commandId = id, projectId = cur?.projectId ?: 0,
+                eventType = type, status = status,
+                description = (desc.ifBlank { cur?.request?.take(180) ?: "" }).take(500),
+                metadata = meta.take(2000)))
+        }
+    }
+
     private suspend fun updateCmd(id: Long, status: String, transcript: String = "",
                                    optionsJson: String = "", chosenIndex: Int = -1,
                                    stagesJson: String = "") {
@@ -300,6 +318,9 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
             if (chosenIndex >= 0) chosenIndex else cur.chosenIndex,
             stagesJson.ifBlank { cur.stagesJson },
             System.currentTimeMillis())
+        val extra = if (status == "approved" && chosenIndex >= 0)
+            """{"chosenIndex":$chosenIndex}""" else ""
+        evCmd(id, status, meta = extra)
     }
 
     // ================= COMMAND PIPELINE =================
@@ -314,6 +335,12 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
             val id = db.commands().insertCommand(OfficeCommand(
                 request = request.trim(), projectId = projectId,
                 managerId = managerId, skipMeeting = skipMeeting))
+            runCatching {
+                db.events().insertEvent(AgentEvent(
+                    agentId = managerId, projectId = projectId, commandId = id,
+                    eventType = "COMMAND_RECEIVED", status = "queued",
+                    description = request.trim().take(300)))
+            }
             processCommand(id)
         }
     }
