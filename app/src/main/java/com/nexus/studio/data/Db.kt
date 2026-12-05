@@ -4,6 +4,7 @@ import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
@@ -96,7 +97,9 @@ data class OfficeCommand(
  * Observer, Timeline, Task Board, Activity Feed — reads this single source.
  * Never store credentials or secrets in metadata.
  */
-@Entity(tableName = "agent_events")
+@Entity(tableName = "agent_events", indices = [
+    Index("createdAt"), Index("agentId"), Index("projectId"), Index("taskId"),
+])
 data class AgentEvent(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val agentId: Long = 0,
@@ -121,7 +124,9 @@ data class AgentEvent(
  * agent ===EXEC=== block) and always pass through AWAITING_APPROVAL before
  * running — nothing executes silently. stdout/stderr are stored bounded.
  */
-@Entity(tableName = "agent_executions")
+@Entity(tableName = "agent_executions", indices = [
+    Index("status"), Index("agentId"),
+])
 data class AgentExecution(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     /** Bridge-side execution id (also used for mid-flight cancel). */
@@ -302,14 +307,14 @@ abstract class NexusDatabase : RoomDatabase() {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("""CREATE TABLE IF NOT EXISTS agent_events (
                     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                    agentId INTEGER NOT NULL DEFAULT 0,
-                    projectId INTEGER NOT NULL DEFAULT 0,
-                    taskId INTEGER NOT NULL DEFAULT 0,
-                    commandId INTEGER NOT NULL DEFAULT 0,
+                    agentId INTEGER NOT NULL,
+                    projectId INTEGER NOT NULL,
+                    taskId INTEGER NOT NULL,
+                    commandId INTEGER NOT NULL,
                     eventType TEXT NOT NULL,
-                    status TEXT NOT NULL DEFAULT '',
-                    description TEXT NOT NULL DEFAULT '',
-                    metadata TEXT NOT NULL DEFAULT '',
+                    status TEXT NOT NULL,
+                    description TEXT NOT NULL,
+                    metadata TEXT NOT NULL,
                     createdAt INTEGER NOT NULL)""")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_events_createdAt ON agent_events(createdAt)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_events_agentId ON agent_events(agentId)")
@@ -321,22 +326,22 @@ abstract class NexusDatabase : RoomDatabase() {
             override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
                 db.execSQL("""CREATE TABLE IF NOT EXISTS agent_executions (
                     id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
-                    execId TEXT NOT NULL DEFAULT '',
-                    agentId INTEGER NOT NULL DEFAULT 0,
-                    projectId INTEGER NOT NULL DEFAULT 0,
-                    taskId INTEGER NOT NULL DEFAULT 0,
-                    commandId INTEGER NOT NULL DEFAULT 0,
+                    execId TEXT NOT NULL,
+                    agentId INTEGER NOT NULL,
+                    projectId INTEGER NOT NULL,
+                    taskId INTEGER NOT NULL,
+                    commandId INTEGER NOT NULL,
                     command TEXT NOT NULL,
-                    cwd TEXT NOT NULL DEFAULT '',
-                    status TEXT NOT NULL DEFAULT 'awaiting_approval',
-                    stdout TEXT NOT NULL DEFAULT '',
-                    stderr TEXT NOT NULL DEFAULT '',
-                    exitCode INTEGER NOT NULL DEFAULT -1,
-                    error TEXT NOT NULL DEFAULT '',
+                    cwd TEXT NOT NULL,
+                    status TEXT NOT NULL,
+                    stdout TEXT NOT NULL,
+                    stderr TEXT NOT NULL,
+                    exitCode INTEGER NOT NULL,
+                    error TEXT NOT NULL,
                     requestedAt INTEGER NOT NULL,
-                    approvedAt INTEGER NOT NULL DEFAULT 0,
-                    startedAt INTEGER NOT NULL DEFAULT 0,
-                    endedAt INTEGER NOT NULL DEFAULT 0)""")
+                    approvedAt INTEGER NOT NULL,
+                    startedAt INTEGER NOT NULL,
+                    endedAt INTEGER NOT NULL)""")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_executions_status ON agent_executions(status)")
                 db.execSQL("CREATE INDEX IF NOT EXISTS index_agent_executions_agentId ON agent_executions(agentId)")
             }
