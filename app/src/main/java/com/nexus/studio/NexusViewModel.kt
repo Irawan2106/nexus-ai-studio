@@ -696,7 +696,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 rec.approvedAt, rec.startedAt, System.currentTimeMillis())
             ev("EXECUTION_OUTPUT", agentId = rec.agentId, projectId = rec.projectId,
                 taskId = rec.taskId, commandId = id, status = r.status,
-                desc = "exit=${r.exitCode} ${formatElapsed(r.durationMs)}" +
+                desc = "exit=${r.exitCode} ${r.durationMs / 1000}s" +
                     (if (r.stdoutTruncated || r.stderrTruncated) " (output dipotong)" else ""),
                 meta = """{"execId":$id,"exitCode":${r.exitCode},"durationMs":${r.durationMs}}""")
             ev(when (r.status) {
