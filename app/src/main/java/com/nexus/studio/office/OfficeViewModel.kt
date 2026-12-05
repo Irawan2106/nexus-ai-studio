@@ -87,7 +87,7 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var perfMode by mutableStateOf(prefs.getBoolean("perf", false))
         private set
-    var zoom by mutableStateOf(prefs.getFloat("zoom_iso", 2.1f))
+    var zoom by mutableStateOf(prefs.getFloat("zoom_iso", 1.0f))
         private set
     /** Chosen office manager agent id; 0 = auto (architect → gemini → first). */
     var managerId by mutableStateOf(prefs.getLong("manager", 0L))
