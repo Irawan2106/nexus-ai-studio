@@ -116,7 +116,11 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             val root = com.google.gson.JsonParser.parseString(f.readText()).asJsonObject
             root.get("githubToken")?.takeIf { it.isJsonPrimitive }?.asString
                 ?.takeIf { it.isNotBlank() }?.let { settings.setGithubToken(it) }
-            val arr = root.getAsJsonArray("agents") ?: return
+            root.get("execToken")?.takeIf { it.isJsonPrimitive }?.asString
+                ?.takeIf { it.isNotBlank() }?.let { settings.setExecToken(it) }
+            root.get("execUrl")?.takeIf { it.isJsonPrimitive }?.asString
+                ?.takeIf { it.isNotBlank() }?.let { settings.setExecUrl(it) }
+            val arr = root.getAsJsonArray("agents") ?: run { f.delete(); return }
             val existing = db.agents().agents().first()
             for (i in 0 until arr.size()) {
                 val o = arr.get(i).asJsonObject
