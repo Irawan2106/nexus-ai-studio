@@ -1266,7 +1266,17 @@ object OfficeArt {
                     cx to (cy + ITH - 1f), (cx - ITW + 3f) to cy), ISO_DOOR)
             }
             OfficeMap.WALL -> {
-                val top = cy - IWH
+                // exterior walls get full prisms; interior partitions stay
+                // low curbs so rooms don't turn into a forest of brown blocks
+                var exterior = false
+                for ((nx, ny) in listOf(x + 1 to y, x - 1 to y, x to y + 1, x to y - 1)) {
+                    if (!OfficeMap.inBounds(nx, ny) ||
+                        OfficeMap.tile[OfficeMap.idx(nx, ny)] == OfficeMap.VOID) {
+                        exterior = true; break
+                    }
+                }
+                val h = if (exterior) IWH else 4
+                val top = cy - h
                 // right face (SE)
                 fillPoly(px, listOf(
                     cx to (top + ITH), (cx + ITW) to top,
