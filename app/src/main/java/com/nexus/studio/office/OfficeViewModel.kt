@@ -77,6 +77,8 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var showLabels by mutableStateOf(prefs.getBoolean("labels", true))
         private set
+    var showRoomLabels by mutableStateOf(prefs.getBoolean("roomlabels", true))
+        private set
     var showFeed by mutableStateOf(prefs.getBoolean("feed", true))
         private set
     var showTasks by mutableStateOf(prefs.getBoolean("tasks", true))
@@ -94,6 +96,7 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     fun updateAnimations(v: Boolean) = persist("anim", v) { animations = v }
     fun updateReducedMotion(v: Boolean) = persist("rm", v) { reducedMotion = v }
     fun updateShowLabels(v: Boolean) = persist("labels", v) { showLabels = v }
+    fun updateShowRoomLabels(v: Boolean) = persist("roomlabels", v) { showRoomLabels = v }
     fun updateShowFeed(v: Boolean) = persist("feed", v) { showFeed = v }
     fun updateShowTasks(v: Boolean) = persist("tasks", v) { showTasks = v }
     fun updateSfx(v: Boolean) = persist("sfx", v) { sfx = v }
@@ -194,6 +197,20 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
             db.commands().commands().collect { _commands.value = it }
         }
         viewModelScope.launch {
+            // unified event stream (Slice 1/3.5): fresh agent_events drive
+            // office reactions — emotes, feed notes, meeting gather. Replayed
+            // history on launch is skipped via the seen-id watermark.
+            var seenMax = 0L
+            db.events().recentEvents(80).collect { evs ->
+                val maxId = evs.maxOfOrNull { it.id } ?: 0L
+                if (seenMax == 0L) { seenMax = maxId; return@collect }
+                if (maxId <= seenMax) return@collect
+                val fresh = evs.filter { it.id > seenMax }.sortedBy { it.id }
+                seenMax = maxId
+                fresh.takeLast(10).forEach { reactToAgentEvent(it) }
+            }
+        }
+        viewModelScope.launch {
             // probe every agent endpoint; dead gateways show as OFFLINE and
             // feed events announce the transitions (auto-recovery is handled
             // by the agent bridge watchdog on the host)
@@ -247,6 +264,60 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
         lastInputs?.let { q ->
             publishOffice(engine.reduce(q.agents, q.tasks, q.builds, q.projects,
                 System.currentTimeMillis()))
+        }
+    }
+
+    // ================= UNIFIED EVENT REACTIONS =================
+    // Slice 4 §6: agent_events → office animation. Emotes are the visible
+    // reaction; feed notes only for event kinds the engine doesn't already
+    // produce (file commits, executions) so nothing is duplicated.
+
+    private fun agentNameOf(id: Long): String =
+        _office.value.agents.firstOrNull { it.agent.id == id }?.agent?.name ?: "agent"
+
+    private fun reactToAgentEvent(e: AgentEvent) {
+        val now = System.currentTimeMillis()
+        // ignore stale rows — replayed history must not animate the office
+        if (now - e.createdAt > 20_000) return
+        val emoji = when (e.eventType) {
+            "FILE_COMMITTED" -> "💾"
+            "EXECUTION_REQUESTED", "EXECUTION_APPROVAL_REQUIRED" -> "⏳"
+            "EXECUTION_STARTED" -> "⌨️"
+            "EXECUTION_COMPLETED" -> "✅"
+            "EXECUTION_FAILED", "EXECUTION_TIMEOUT", "EXECUTION_CANCELLED" -> "❌"
+            "BUILD_TRIGGERED" -> "🔨"
+            "BUILD_COMPLETED" -> "🎉"
+            "BUILD_FAILED" -> "🚨"
+            "AGENT_MESSAGE" -> "💬"
+            "TASK_ASSIGNED", "COMMAND_RECEIVED" -> "📥"
+            "PLAN_PROPOSED" -> "🧠"
+            "PLAN_CHOSEN" -> "📋"
+            "MEETING_STARTED" -> "🗣️"
+            else -> null
+        }
+        if (e.agentId != 0L && emoji != null) emote(e.agentId, emoji)
+        val name = if (e.agentId != 0L) agentNameOf(e.agentId) else ""
+        fun note(kind: EventKind, text: String) = postOfficeEvent(OfficeEvent(
+            now, e.agentId, name, kind,
+            nexus().redactSecrets(text).take(160), e.taskId))
+        when (e.eventType) {
+            "MEETING_STARTED" -> if (gatherRoom == null) {
+                gatherRoom = "meeting"
+                gatherUntil = now + 120_000
+            }
+            "FILE_COMMITTED" -> {
+                val path = Regex(""""path"\s*:\s*"([^"]+)"""")
+                    .find(e.metadata)?.groupValues?.get(1)
+                    ?: e.description.substringAfterLast('/').take(40)
+                note(EventKind.INFO, "📄 ${path.ifBlank { "file" }} committed")
+            }
+            "EXECUTION_STARTED" ->
+                note(EventKind.INFO, "⌨️ menjalankan: ${e.description.take(60)}")
+            "EXECUTION_COMPLETED" ->
+                note(EventKind.INFO, "✅ command selesai")
+            "EXECUTION_FAILED", "EXECUTION_TIMEOUT" ->
+                note(EventKind.FAIL, "❌ command gagal/timeout")
+            else -> {}
         }
     }
 
@@ -715,7 +786,7 @@ $discussion"""
         Archetype.DEVIN -> listOf(
             "review PR teman", "merge branch stabil",
             "tambah test coverage", "cek CI runner").random()
-        Archetype.GROK -> listOf(
+        Archetype.GROQ -> listOf(
             "riset tren AI", "baca paper baru",
             "cek benchmark", "scroll timeline").random()
         Archetype.KILO -> listOf(
@@ -909,7 +980,7 @@ $discussion"""
             else -> {
                 // busy / failed / unknown → own desk, sitting when working
                 val s = OfficeMap.slotFor(oa.homeRoom, ordinal)
-                    ?: OfficeMap.slotFor("bullpen", ordinal)
+                    ?: OfficeMap.slotFor("plaza", ordinal)
                     ?: return OfficeMap.spawnTile(oa.homeRoom, oa.agent.id) to false
                 (s.x to s.y) to oa.status.isBusy
             }

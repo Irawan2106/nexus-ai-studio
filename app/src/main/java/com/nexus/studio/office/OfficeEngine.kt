@@ -153,11 +153,11 @@ class OfficeEngine {
         fun homeRoomFor(a: AgentProfile): String = when (Archetype.of(a)) {
             Archetype.GEMINI -> "exec"
             Archetype.OPENCODE -> "dev"
-            Archetype.DEVIN -> "lab"
-            Archetype.GROK -> "research"
-            Archetype.KILO -> "lab"
-            Archetype.HERMES -> "dev"
-            Archetype.GENERIC -> "bullpen"
+            Archetype.DEVIN -> "eng"
+            Archetype.GROQ -> "research"
+            Archetype.KILO -> "analysis"
+            Archetype.HERMES -> "assistant"
+            Archetype.GENERIC -> "plaza"
         }
     }
 }

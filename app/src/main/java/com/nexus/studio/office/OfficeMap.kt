@@ -4,15 +4,15 @@ package com.nexus.studio.office
  * Static office layout: tile grid, rooms, walls, doors, furniture and desk
  * slots. All coordinates are in TILES (16px each in world space).
  *
- * Grid is 48x32. Three columns of rooms (x 1-14 / 17-30 / 33-46) separated by
- * vertical corridors (x 15-16, 31-32); horizontal corridors at y 10-11 and
- * y 21-22 connect everything. Room rects INCLUDE their wall ring; the floor
- * is the rect shrunk by one tile.
+ * Grid is 48x32. Four columns of rooms (x 1-10 / 13-22 / 25-34 / 37-46)
+ * separated by vertical corridors (x 11-12, 23-24, 35-36); horizontal
+ * corridors at y 10-11 and y 21-22 connect everything. Room rects INCLUDE
+ * their wall ring; the floor is the rect shrunk by one tile.
  *
- * Layout (7 rooms + open plaza):
- *   row 1 (y1-9)   : EXECUTIVE | DEVELOPMENT | ENGINEERING
- *   row 2 (y12-20) : RESEARCH   | MEETING     | BREAK ROOM
- *   row 3 (y23-31) : AGENT FLOOR (bullpen) + open TASK PLAZA (x17-46, no walls)
+ * Layout (10 rooms + open CENTRAL HALL):
+ *   row 1 (y1-9)   : EXECUTIVE | DEV STUDIO | ENGINEERING | RESEARCH
+ *   row 2 (y12-20) : ASSISTANT | MEETING  | TASK CONTROL | BREAK ROOM
+ *   row 3 (y23-31) : ANALYSIS   | SERVER   | CENTRAL HALL (open, x25-46)
  */
 object OfficeMap {
 
@@ -39,20 +39,26 @@ object OfficeMap {
     }
 
     val rooms = listOf(
-        Room("exec", "EXECUTIVE", 1, 1, 14, 9,
+        Room("exec", "EXECUTIVE", 1, 1, 10, 9,
             floor = 0xFF0D1622.toInt(), floorAlt = 0xFF101C2C.toInt(), accent = 0xFF22D3EE.toInt()),
-        Room("dev", "DEVELOPMENT", 17, 1, 14, 9,
+        Room("dev", "DEV STUDIO", 13, 1, 10, 9,
             floor = 0xFF0B1420.toInt(), floorAlt = 0xFF0F1B2A.toInt(), accent = 0xFF22D3EE.toInt()),
-        Room("lab", "ENGINEERING", 33, 1, 14, 9,
-            floor = 0xFF120F1E.toInt(), floorAlt = 0xFF181430.toInt(), accent = 0xFFA78BFA.toInt()),
-        Room("research", "RESEARCH", 1, 12, 14, 9,
+        Room("eng", "ENGINEERING", 25, 1, 10, 9,
+            floor = 0xFF120F1E.toInt(), floorAlt = 0xFF181430.toInt(), accent = 0xFFF97316.toInt()),
+        Room("research", "RESEARCH", 37, 1, 10, 9,
             floor = 0xFF100E1C.toInt(), floorAlt = 0xFF161230.toInt(), accent = 0xFFA78BFA.toInt()),
-        Room("meeting", "MEETING", 17, 12, 14, 9,
+        Room("assistant", "ASSISTANT", 1, 12, 10, 9,
+            floor = 0xFF0B1A16.toInt(), floorAlt = 0xFF10251E.toInt(), accent = 0xFF34D399.toInt()),
+        Room("meeting", "MEETING", 13, 12, 10, 9,
             floor = 0xFF0C1524.toInt(), floorAlt = 0xFF11203A.toInt(), accent = 0xFF60A5FA.toInt()),
-        Room("break", "BREAK ROOM", 33, 12, 14, 9,
+        Room("taskctl", "TASK CONTROL", 25, 12, 10, 9,
+            floor = 0xFF141126.toInt(), floorAlt = 0xFF1C1834.toInt(), accent = 0xFFFBBF24.toInt()),
+        Room("break", "BREAK ROOM", 37, 12, 10, 9,
             floor = 0xFF141210.toInt(), floorAlt = 0xFF1C1813.toInt(), accent = 0xFFFBBF24.toInt()),
-        Room("bullpen", "AGENT FLOOR", 1, 23, 14, 9,
-            floor = 0xFF0D1220.toInt(), floorAlt = 0xFF131A2E.toInt(), accent = 0xFF94A3B8.toInt()),
+        Room("analysis", "ANALYSIS LAB", 1, 23, 10, 9,
+            floor = 0xFF130F24.toInt(), floorAlt = 0xFF1B1434.toInt(), accent = 0xFFE879F9.toInt()),
+        Room("server", "SERVER ROOM", 13, 23, 10, 9,
+            floor = 0xFF0A1018.toInt(), floorAlt = 0xFF0F1824.toInt(), accent = 0xFF22D3EE.toInt()),
     )
     private val roomById = rooms.associateBy { it.id }
     fun room(id: String): Room? = roomById[id]
@@ -82,22 +88,26 @@ object OfficeMap {
     private val corridors = listOf(
         intArrayOf(1, 10, 46, 11),    // top corridor
         intArrayOf(1, 21, 46, 22),   // mid corridor
-        intArrayOf(15, 1, 16, 31),   // vertical A
-        intArrayOf(31, 1, 32, 31),   // vertical B
-        intArrayOf(17, 23, 46, 31),  // TASK PLAZA — open floor, no walls
+        intArrayOf(11, 1, 12, 31),   // vertical A
+        intArrayOf(23, 1, 24, 31),   // vertical B
+        intArrayOf(35, 1, 36, 31),   // vertical C
+        intArrayOf(25, 23, 46, 31),  // CENTRAL HALL — open floor, no walls
     )
 
     /** Door specs: (roomId, side N/S/E/W, offset along edge). */
     private val doors = listOf(
-        Triple("exec", 'S', 6), Triple("exec", 'E', 3),
-        Triple("dev", 'S', 6), Triple("dev", 'W', 3), Triple("dev", 'E', 3),
-        Triple("lab", 'S', 5), Triple("lab", 'W', 3), Triple("lab", 'E', 3),
-        Triple("research", 'N', 6), Triple("research", 'S', 6), Triple("research", 'E', 4),
-        Triple("meeting", 'N', 6), Triple("meeting", 'S', 6),
-        Triple("meeting", 'W', 4), Triple("meeting", 'E', 4),
-        Triple("break", 'N', 6), Triple("break", 'S', 5),
-        Triple("break", 'W', 4), Triple("break", 'E', 4),
-        Triple("bullpen", 'N', 6), Triple("bullpen", 'E', 4),
+        Triple("exec", 'S', 3), Triple("exec", 'E', 3),
+        Triple("dev", 'S', 3), Triple("dev", 'W', 3), Triple("dev", 'E', 3),
+        Triple("eng", 'S', 3), Triple("eng", 'W', 3), Triple("eng", 'E', 3),
+        Triple("research", 'S', 3), Triple("research", 'W', 3),
+        Triple("assistant", 'N', 3), Triple("assistant", 'S', 3), Triple("assistant", 'E', 3),
+        Triple("meeting", 'N', 3), Triple("meeting", 'S', 3),
+        Triple("meeting", 'W', 3), Triple("meeting", 'E', 3),
+        Triple("taskctl", 'N', 3), Triple("taskctl", 'S', 3),
+        Triple("taskctl", 'W', 3), Triple("taskctl", 'E', 3),
+        Triple("break", 'N', 3), Triple("break", 'S', 3), Triple("break", 'W', 3),
+        Triple("analysis", 'N', 3), Triple("analysis", 'E', 3),
+        Triple("server", 'N', 3), Triple("server", 'W', 3), Triple("server", 'E', 3),
     )
 
     init { build() }
@@ -109,8 +119,8 @@ object OfficeMap {
         x >= it.x && x < it.x + it.w && y >= it.y && y < it.y + it.h
     }
 
-    /** True for the open plaza floor (no Room, but walkable floor). */
-    fun isPlaza(x: Int, y: Int) = x in 17 until W && y in 23 until H
+    /** True for the open central-hall floor (no Room, but walkable floor). */
+    fun isPlaza(x: Int, y: Int) = x in 25 until W && y in 23 until H
 
     private fun setTile(x: Int, y: Int, t: Int) {
         if (inBounds(x, y)) tile[idx(x, y)] = t
@@ -165,94 +175,121 @@ object OfficeMap {
     }
 
     private fun placeFurniture() {
-        // ---------- EXECUTIVE (x1-14, y1-9; inner x2-13, y2-8) ----------
-        furn(FurnKind.DESK, 4, 2, 5, 2, "exec", variant = 3)   // big executive desk
-        furn(FurnKind.CHAIR, 6, 4, 1, 1, "exec", blocking = false)
-        deskSlots += DeskSlot("exec", 6, 4, 6, 3)
-        furn(FurnKind.HOLO, 6, 1, 3, 1, "exec", blocking = false)   // on north wall
-        furn(FurnKind.SCREEN, 12, 4, 1, 2, "exec", blocking = false) // task board on wall
-        furn(FurnKind.NEON, 3, 8, 8, 1, "exec", blocking = false)
+        // ---------- EXECUTIVE (x1-10, y1-9; inner x2-9, y2-8) ----------
+        furn(FurnKind.DESK, 3, 2, 4, 2, "exec", variant = 3)   // big executive desk
+        furn(FurnKind.CHAIR, 5, 4, 1, 1, "exec", blocking = false)
+        deskSlots += DeskSlot("exec", 5, 4, 5, 3)
+        furn(FurnKind.HOLO, 7, 2, 2, 1, "exec", blocking = false)   // strategy holo
+        furn(FurnKind.SCREEN, 8, 4, 1, 2, "exec", blocking = false) // CEO monitor wall
+        furn(FurnKind.WHITEBOARD, 2, 4, 2, 1, "exec", blocking = false)
         furn(FurnKind.PLANT, 2, 7, 1, 1, "exec")
-        furn(FurnKind.PLANT, 12, 7, 1, 1, "exec")
-        furn(FurnKind.RUG, 5, 6, 4, 2, "exec", blocking = false)
-        furn(FurnKind.WHITEBOARD, 10, 2, 2, 1, "exec", blocking = false)
+        furn(FurnKind.PLANT, 9, 7, 1, 1, "exec")
+        furn(FurnKind.RUG, 4, 5, 3, 2, "exec", blocking = false)
+        furn(FurnKind.NEON, 2, 8, 7, 1, "exec", blocking = false)
 
-        // ---------- DEVELOPMENT (x17-30, y1-9; inner x18-29, y2-8) ----------
+        // ---------- DEV STUDIO (x13-22, y1-9; inner x14-21, y2-8) ----------
+        desk("dev", 15, 2, 3, 16, 3)
         desk("dev", 19, 2, 3, 20, 3)
-        desk("dev", 23, 2, 3, 24, 3)
-        desk("dev", 27, 2, 3, 28, 3)
-        furn(FurnKind.SHELF, 18, 6, 3, 1, "dev")
-        furn(FurnKind.SERVER, 28, 5, 2, 2, "dev")
-        furn(FurnKind.NEON, 18, 8, 11, 1, "dev", blocking = false)
-        furn(FurnKind.PLANT, 29, 7, 1, 1, "dev")
-        furn(FurnKind.LOCKER, 18, 4, 1, 2, "dev")
+        furn(FurnKind.SHELF, 14, 6, 2, 1, "dev")
+        furn(FurnKind.SERVER, 20, 5, 2, 2, "dev")
+        furn(FurnKind.LOCKER, 14, 4, 1, 2, "dev")
+        furn(FurnKind.PLANT, 21, 7, 1, 1, "dev")
+        furn(FurnKind.NEON, 14, 8, 7, 1, "dev", blocking = false)
 
-        // ---------- ENGINEERING (x33-46, y1-9; inner x34-45, y2-8) ----------
-        desk("lab", 37, 2, 2, 38, 3)
-        furn(FurnKind.SCREEN, 44, 3, 1, 2, "lab", blocking = false) // build monitor wall
-        furn(FurnKind.WHITEBOARD, 34, 4, 2, 1, "lab", blocking = false) // arch board
-        furn(FurnKind.SERVER, 34, 6, 2, 2, "lab")
-        furn(FurnKind.DESK, 42, 5, 2, 1, "lab", 1)
-        furn(FurnKind.CHAIR, 42, 6, 1, 1, "lab", blocking = false)
-        deskSlots += DeskSlot("lab", 42, 6, 43, 5)
-        furn(FurnKind.PLANT, 44, 7, 1, 1, "lab")
-        furn(FurnKind.NEON, 34, 8, 11, 1, "lab", blocking = false)
+        // ---------- ENGINEERING (x25-34, y1-9; inner x26-33, y2-8) ----------
+        desk("eng", 28, 2, 2, 29, 3)
+        furn(FurnKind.DESK, 31, 5, 2, 1, "eng", 1)
+        furn(FurnKind.CHAIR, 31, 6, 1, 1, "eng", blocking = false)
+        deskSlots += DeskSlot("eng", 31, 6, 32, 5)
+        furn(FurnKind.SCREEN, 32, 3, 1, 2, "eng", blocking = false) // test monitor wall
+        furn(FurnKind.WHITEBOARD, 26, 4, 2, 1, "eng", blocking = false) // arch board
+        furn(FurnKind.SERVER, 26, 6, 2, 2, "eng")
+        furn(FurnKind.PLANT, 33, 7, 1, 1, "eng")
+        furn(FurnKind.NEON, 26, 8, 7, 1, "eng", blocking = false)
 
-        // ---------- RESEARCH (x1-14, y12-20; inner x2-13, y13-19) ----------
-        desk("research", 3, 14, 2, 4, 15)
-        furn(FurnKind.SCREEN, 4, 12, 4, 1, "research", blocking = false) // wall screen
-        furn(FurnKind.SHELF, 2, 17, 2, 2, "research")
-        furn(FurnKind.SHELF, 10, 17, 2, 2, "research")
-        furn(FurnKind.WHITEBOARD, 2, 15, 2, 1, "research", blocking = false)
-        furn(FurnKind.PLANT, 12, 18, 1, 1, "research")
-        furn(FurnKind.NEON, 2, 19, 11, 1, "research", blocking = false)
+        // ---------- RESEARCH (x37-46, y1-9; inner x38-45, y2-8) ----------
+        desk("research", 39, 3, 2, 40, 4)
+        furn(FurnKind.SCREEN, 41, 2, 3, 1, "research", blocking = false) // wall screen
+        furn(FurnKind.SHELF, 38, 6, 2, 2, "research")
+        furn(FurnKind.SHELF, 43, 6, 2, 2, "research")
+        furn(FurnKind.WHITEBOARD, 38, 4, 2, 1, "research", blocking = false)
+        furn(FurnKind.PLANT, 45, 7, 1, 1, "research")
+        furn(FurnKind.NEON, 38, 8, 7, 1, "research", blocking = false)
 
-        // ---------- MEETING (x17-30, y12-20; inner x18-29, y13-19) ----------
-        furn(FurnKind.TABLE, 20, 16, 6, 2, "meeting")
-        listOf(21, 23, 25).forEach { furn(FurnKind.CHAIR, it, 15, 1, 1, "meeting", blocking = false) }
-        listOf(21, 23, 25).forEach { furn(FurnKind.CHAIR, it, 18, 1, 1, "meeting", blocking = false) }
-        furn(FurnKind.SCREEN, 20, 12, 6, 1, "meeting", blocking = false) // presentation screen on wall
-        furn(FurnKind.PLANT, 18, 14, 1, 1, "meeting")
-        furn(FurnKind.PLANT, 29, 14, 1, 1, "meeting")
-        furn(FurnKind.RUG, 20, 15, 6, 3, "meeting", blocking = false)
+        // ---------- ASSISTANT (x1-10, y12-20; inner x2-9, y13-19) ----------
+        desk("assistant", 4, 14, 2, 5, 15)
+        desk("assistant", 7, 16, 1, 8, 17)
+        furn(FurnKind.SHELF, 2, 17, 2, 1, "assistant")      // doc rack
+        furn(FurnKind.WHITEBOARD, 7, 13, 2, 1, "assistant", blocking = false) // notes
+        furn(FurnKind.PLANT, 9, 14, 1, 1, "assistant")
+        furn(FurnKind.PLANT, 2, 18, 1, 1, "assistant")
+        furn(FurnKind.NEON, 2, 19, 7, 1, "assistant", blocking = false)
 
-        // ---------- BREAK ROOM (x33-46, y12-20; inner x34-45, y13-19) ----------
-        furn(FurnKind.SOFA, 35, 17, 3, 1, "break")
-        furn(FurnKind.SOFA, 35, 18, 1, 1, "break", variant = 1) // sofa end
-        furn(FurnKind.COFFEE, 43, 14, 1, 1, "break")
-        furn(FurnKind.TABLE, 39, 17, 2, 1, "break")
-        furn(FurnKind.CHAIR, 39, 18, 1, 1, "break", blocking = false)
-        furn(FurnKind.CHAIR, 41, 18, 1, 1, "break", blocking = false)
-        furn(FurnKind.PLANT, 34, 14, 1, 1, "break")
+        // ---------- MEETING (x13-22, y12-20; inner x14-21, y13-19) ----------
+        furn(FurnKind.TABLE, 16, 15, 4, 2, "meeting")
+        listOf(15, 18, 21).forEach { furn(FurnKind.CHAIR, it, 14, 1, 1, "meeting", blocking = false) }
+        listOf(15, 18, 21).forEach { furn(FurnKind.CHAIR, it, 17, 1, 1, "meeting", blocking = false) }
+        furn(FurnKind.SCREEN, 16, 13, 4, 1, "meeting", blocking = false) // presentation screen
+        furn(FurnKind.PLANT, 14, 14, 1, 1, "meeting")
+        furn(FurnKind.PLANT, 21, 18, 1, 1, "meeting")
+        furn(FurnKind.RUG, 16, 15, 4, 3, "meeting", blocking = false)
+        furn(FurnKind.NEON, 14, 19, 7, 1, "meeting", blocking = false)
+
+        // ---------- TASK CONTROL (x25-34, y12-20; inner x26-33, y13-19) ----------
+        furn(FurnKind.BOARD, 28, 13, 5, 1, "taskctl")       // wall task board
+        furn(FurnKind.SCREEN, 26, 14, 1, 3, "taskctl", blocking = false)
+        furn(FurnKind.SCREEN, 33, 14, 1, 3, "taskctl", blocking = false)
+        furn(FurnKind.DESK, 30, 17, 2, 1, "taskctl", 1)
+        furn(FurnKind.CHAIR, 30, 18, 1, 1, "taskctl", blocking = false)
+        deskSlots += DeskSlot("taskctl", 30, 18, 31, 17)
+        furn(FurnKind.HOLO, 28, 16, 3, 1, "taskctl", blocking = false) // status holo
+        furn(FurnKind.PLANT, 26, 18, 1, 1, "taskctl")
+        furn(FurnKind.PLANT, 33, 18, 1, 1, "taskctl")
+        furn(FurnKind.NEON, 26, 19, 7, 1, "taskctl", blocking = false)
+
+        // ---------- BREAK ROOM (x37-46, y12-20; inner x38-45, y13-19) ----------
+        furn(FurnKind.SOFA, 39, 17, 3, 1, "break")
+        furn(FurnKind.SOFA, 39, 18, 1, 1, "break", variant = 1) // sofa end
+        furn(FurnKind.COFFEE, 44, 14, 1, 1, "break")
+        furn(FurnKind.TABLE, 42, 17, 2, 1, "break")
+        furn(FurnKind.CHAIR, 42, 18, 1, 1, "break", blocking = false)
+        furn(FurnKind.CHAIR, 43, 18, 1, 1, "break", blocking = false)
+        furn(FurnKind.PLANT, 38, 14, 1, 1, "break")
         furn(FurnKind.PLANT, 45, 18, 1, 1, "break")
-        furn(FurnKind.RUG, 37, 16, 5, 3, "break", blocking = false)
-        furn(FurnKind.NEON, 34, 19, 11, 1, "break", blocking = false)
+        furn(FurnKind.RUG, 39, 16, 4, 3, "break", blocking = false)
+        furn(FurnKind.NEON, 38, 19, 7, 1, "break", blocking = false)
 
-        // ---------- AGENT FLOOR / BULLPEN (x1-14, y23-31; inner x2-13, y24-30) ----------
-        desk("bullpen", 3, 25, 1, 4, 26)
-        desk("bullpen", 8, 25, 1, 9, 26)
-        desk("bullpen", 3, 28, 1, 4, 29)
-        desk("bullpen", 8, 28, 1, 9, 29)
-        furn(FurnKind.SHELF, 2, 30, 4, 1, "bullpen")
-        furn(FurnKind.PLANT, 12, 30, 1, 1, "bullpen")
-        furn(FurnKind.NEON, 2, 24, 11, 1, "bullpen", blocking = false)
+        // ---------- ANALYSIS LAB (x1-10, y23-31; inner x2-9, y24-30) ----------
+        desk("analysis", 3, 25, 3, 4, 26)
+        desk("analysis", 6, 28, 3, 7, 29)
+        furn(FurnKind.SHELF, 2, 30, 3, 1, "analysis")     // mini server rack
+        furn(FurnKind.SCREEN, 8, 25, 1, 2, "analysis", blocking = false) // dashboard
+        furn(FurnKind.WHITEBOARD, 7, 24, 2, 1, "analysis", blocking = false) // diagrams
+        furn(FurnKind.PLANT, 9, 30, 1, 1, "analysis")
+        furn(FurnKind.NEON, 5, 30, 4, 1, "analysis", blocking = false)
 
-        // ---------- TASK PLAZA (open floor x17-46, y23-31) ----------
-        furn(FurnKind.BOARD, 29, 24, 5, 1, "plaza", blocking = true)  // central task board
-        furn(FurnKind.SOFA, 19, 28, 3, 1, "plaza")
-        furn(FurnKind.SOFA, 19, 29, 1, 1, "plaza", variant = 1)
-        furn(FurnKind.COFFEE, 23, 27, 1, 1, "plaza")
-        furn(FurnKind.TABLE, 26, 27, 2, 1, "plaza")
-        furn(FurnKind.CHAIR, 26, 28, 1, 1, "plaza", blocking = false)
-        furn(FurnKind.CHAIR, 27, 28, 1, 1, "plaza", blocking = false)
-        furn(FurnKind.PLANT, 18, 24, 1, 1, "plaza")
+        // ---------- SERVER ROOM (x13-22, y23-31; inner x14-21, y24-30) ----------
+        furn(FurnKind.SERVER, 14, 25, 2, 2, "server")
+        furn(FurnKind.SERVER, 17, 25, 2, 2, "server")
+        furn(FurnKind.SERVER, 20, 26, 1, 2, "server")
+        furn(FurnKind.SCREEN, 15, 24, 4, 1, "server", blocking = false) // status board
+        desk("server", 19, 29, 1, 20, 30)                 // operator desk
+        furn(FurnKind.NEON, 14, 30, 5, 1, "server", blocking = false)
+
+        // ---------- CENTRAL HALL (open floor x25-46, y23-31) ----------
+        furn(FurnKind.TABLE, 33, 26, 4, 2, "plaza")
+        listOf(34, 36).forEach { furn(FurnKind.CHAIR, it, 25, 1, 1, "plaza", blocking = false) }
+        listOf(34, 36).forEach { furn(FurnKind.CHAIR, it, 28, 1, 1, "plaza", blocking = false) }
+        furn(FurnKind.SOFA, 28, 29, 3, 1, "plaza")
+        furn(FurnKind.SOFA, 28, 30, 1, 1, "plaza", variant = 1)
+        furn(FurnKind.COFFEE, 44, 24, 1, 1, "plaza")
+        furn(FurnKind.HOLO, 39, 25, 3, 1, "plaza", blocking = false)  // holo table
+        furn(FurnKind.PLANT, 25, 24, 1, 1, "plaza")
         furn(FurnKind.PLANT, 45, 24, 1, 1, "plaza")
-        furn(FurnKind.PLANT, 18, 30, 1, 1, "plaza")
+        furn(FurnKind.PLANT, 25, 30, 1, 1, "plaza")
         furn(FurnKind.PLANT, 45, 30, 1, 1, "plaza")
-        furn(FurnKind.RUG, 24, 26, 10, 4, "plaza", blocking = false)
-        furn(FurnKind.HOLO, 35, 26, 3, 1, "plaza", blocking = false)  // holo table
-        furn(FurnKind.NEON, 20, 31, 8, 1, "plaza", blocking = false)
-        furn(FurnKind.NEON, 36, 31, 8, 1, "plaza", blocking = false)
+        furn(FurnKind.RUG, 32, 26, 6, 3, "plaza", blocking = false)
+        furn(FurnKind.NEON, 30, 30, 14, 1, "plaza", blocking = false)
     }
 
     // ================= WALKABILITY =================
@@ -301,17 +338,21 @@ object OfficeMap {
         return out.reversed()
     }
 
-    /** Pick a desk slot for an agent: archetype home room first, else bullpen. */
+    /** Pick a desk slot for an agent: archetype home room first, else plaza. */
     fun slotFor(roomId: String, ordinal: Int): DeskSlot? {
         val slots = deskSlots.filter { it.room == roomId }
         if (slots.isNotEmpty()) return slots[ordinal % slots.size]
-        val bp = deskSlots.filter { it.room == "bullpen" }
+        val bp = deskSlots.filter { it.room == "plaza" }
         return bp.getOrNull(ordinal % bp.size.coerceAtLeast(1))
     }
 
     /** Deterministic per-agent spawn tile inside a room (near its door). */
     fun spawnTile(roomId: String, agentId: Long): Pair<Int, Int> {
-        val r = roomById[roomId] ?: return 24 to 11
+        if (roomId == "plaza") {
+            val p = plazaSpots().firstOrNull() ?: (30 to 26)
+            return nearestWalkable(p.first, p.second)
+        }
+        val r = roomById[roomId] ?: return 24 to 16
         // door-side spawn: bottom-center of room interior
         val x = (r.innerX + r.innerW / 2 + (agentId % 3).toInt() - 1).coerceIn(r.innerX, r.innerX + r.innerW - 1)
         val y = (r.innerY + r.innerH - 1).coerceIn(r.innerY, r.innerY + r.innerH - 1)
@@ -321,7 +362,8 @@ object OfficeMap {
 
     /** Idle wander spots inside a room (few fixed tiles). */
     fun idleSpots(roomId: String): List<Pair<Int, Int>> {
-        val r = roomById[roomId] ?: return listOf(24 to 11)
+        if (roomId == "plaza") return plazaSpots()
+        val r = roomById[roomId] ?: return listOf(24 to 16)
         val out = mutableListOf<Pair<Int, Int>>()
         for (dx in listOf(2, r.innerW / 2, r.innerW - 3)) {
             for (dy in listOf(2, r.innerH / 2, r.innerH - 3)) {
@@ -339,15 +381,16 @@ object OfficeMap {
             .map { it.x to it.y }.toMutableList()
         when (roomId) {
             "meeting" -> out += listOf(
-                21 to 15, 23 to 15, 25 to 15, 21 to 18, 23 to 18, 25 to 18)
-            "break" -> out += breakSeats + listOf(39 to 18, 41 to 18)
-            "plaza" -> out += listOf(26 to 28, 27 to 28, 20 to 27, 21 to 27)
+                15 to 14, 18 to 14, 21 to 14, 15 to 17, 18 to 17, 21 to 17)
+            "break" -> out += breakSeats + listOf(42 to 18, 43 to 18)
+            "plaza" -> out += listOf(34 to 25, 36 to 25, 34 to 28, 36 to 28,
+                29 to 28, 30 to 28, 31 to 28)
         }
         return out
     }
 
     /** Break-room tiles agents walk to when celebrating (in front of sofa). */
-    val breakSeats = listOf(36 to 16, 37 to 16, 38 to 16, 39 to 16, 40 to 16)
+    val breakSeats = listOf(39 to 16, 40 to 16, 41 to 16, 42 to 16, 43 to 16)
 
     /** Nearest walkable tile to (x,y), scanning outward — used for targets. */
     fun nearestWalkable(x: Int, y: Int, maxR: Int = 4): Pair<Int, Int> {
@@ -360,33 +403,45 @@ object OfficeMap {
         return x to y
     }
 
+    /** Central-hall wander spots (open floor, verified walkable). */
+    private fun plazaSpots(): List<Pair<Int, Int>> {
+        val all = listOf(
+            27 to 24, 30 to 24, 33 to 24, 36 to 24, 39 to 24, 42 to 24,
+            27 to 27, 31 to 27, 35 to 27, 40 to 27, 44 to 27,
+            27 to 30, 31 to 30, 35 to 30, 40 to 30, 44 to 30,
+        )
+        return all.filter { walkable(it.first, it.second) }
+            .let { if (it.isEmpty()) listOf(30 to 26) else it }
+    }
+
     /** Candidate tiles per idle activity (all verified walkable). */
     fun actSpots(act: IdleAct): List<Pair<Int, Int>> = when (act) {
         IdleAct.COFFEE -> listOf(
-            42 to 14, 44 to 14, 43 to 15,          // break room machine
-            22 to 27, 24 to 27, 23 to 26)          // plaza machine
+            43 to 15, 44 to 15, 45 to 15,          // break room machine
+            43 to 25, 44 to 25, 45 to 25)          // hall machine
         IdleAct.SLEEP -> listOf(
-            36 to 16, 37 to 16, 38 to 16, 40 to 16, // break sofa front
-            20 to 27, 21 to 27)                     // plaza sofa front
+            39 to 16, 40 to 16, 41 to 16, 42 to 16, // break sofa front
+            29 to 28, 30 to 28, 31 to 28)           // hall sofa front
         IdleAct.GAME -> listOf(
-            4 to 26, 9 to 26, 4 to 29, 9 to 29,     // bullpen desk chairs
-            26 to 28, 27 to 28,                     // plaza table chairs
-            42 to 6)                                // lab desk chair
+            4 to 26, 7 to 29,                       // analysis desk chairs
+            16 to 3, 20 to 3,                       // dev desk chairs
+            29 to 3, 31 to 6,                       // eng desk chairs
+            34 to 25, 36 to 25, 34 to 28, 36 to 28) // hall table chairs
         IdleAct.READ -> listOf(
-            4 to 18, 11 to 19,                      // research shelves
-            19 to 7,                                // dev shelf
-            6 to 30,                                // bullpen shelf
-            36 to 7)                                // lab server side
+            39 to 8, 44 to 8,                       // research shelves front
+            14 to 7,                                // dev shelf front
+            3 to 29,                                // analysis shelf front
+            15 to 28, 18 to 28)                     // server racks front
         IdleAct.STRETCH -> listOf(
-            25 to 29, 31 to 29, 36 to 28, 30 to 27, // plaza rug
-            7 to 5,                                 // exec center
-            7 to 16,                                // research center
-            39 to 16,                               // break rug
-            27 to 15)                               // meeting
+            32 to 28, 37 to 28, 40 to 27,           // hall rug edge
+            5 to 6,                                 // exec rug
+            17 to 17,                               // meeting rug edge
+            42 to 16,                               // break rug edge
+            2 to 26)                                // analysis floor
         IdleAct.CHAT -> listOf(
-            25 to 28, 28 to 28,                     // plaza pair
-            22 to 15, 24 to 15,                     // meeting pair
-            38 to 16, 40 to 16)                     // break pair
+            34 to 25, 36 to 25, 34 to 28, 36 to 28, // hall table pairs
+            16 to 14, 18 to 14, 16 to 17, 18 to 17, // meeting pairs
+            40 to 16, 42 to 16)                     // break pairs
         IdleAct.PHONE, IdleAct.NONE -> emptyList()
     }
 
@@ -404,20 +459,22 @@ object OfficeMap {
             out += Light((r.innerX + r.innerW * 0.75f) + 0.5f,
                 (r.innerY + r.innerH * 0.7f) + 0.5f, r.innerW * 0.45f, r.accent)
         }
-        // corridor + plaza lights (neutral warm)
+        // corridor + hall lights (neutral warm)
         val warm = 0xFFFBBF24.toInt()
-        listOf(8 to 10.5f, 24 to 10.5f, 40 to 10.5f,
-               8 to 21.5f, 24 to 21.5f, 40 to 21.5f,
-               15.5f to 16f, 31.5f to 16f,
-               22 to 27f, 34 to 27f, 30 to 30f).forEach { (x, y) ->
-            out += Light(x.toFloat(), y, 7f, warm)
+        listOf(6f to 10.5f, 18f to 10.5f, 30f to 10.5f, 42f to 10.5f,
+               6f to 21.5f, 18f to 21.5f, 30f to 21.5f, 42f to 21.5f,
+               11.5f to 5f, 11.5f to 16f, 11.5f to 27f,
+               23.5f to 5f, 23.5f to 16f, 23.5f to 27f,
+               35.5f to 5f, 35.5f to 16f, 35.5f to 27f,
+               30f to 26f, 40f to 26f, 35f to 29f).forEach { (x, y) ->
+            out += Light(x, y, 6f, warm)
         }
         out
     }
 
-    /** Task-board gather tiles (south of the plaza board kiosk). */
-    val boardGather = listOf(30 to 26, 31 to 26, 32 to 26, 33 to 26)
+    /** Task-board gather tiles (south of the task-control board, y14 row). */
+    val boardGather = listOf(28 to 14, 29 to 14, 30 to 14, 31 to 14)
 
-    /** Board kiosk anchor for drawing connector lines (plaza center). */
-    val boardPos = 31.5f to 24.5f
+    /** Board anchor for drawing connector lines (taskctl board center). */
+    val boardPos = 30.5f to 13.6f
 }

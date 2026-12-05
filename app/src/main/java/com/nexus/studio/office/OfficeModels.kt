@@ -31,12 +31,12 @@ enum class OfficeStatus {
 
 /** Office characters — one per agent family + generic overflow agents. */
 enum class Archetype(val label: String, val job: String) {
-    GEMINI("GEMINI", "CEO / HEAD MANAGER"),
+    GEMINI("GEMINI", "CHIEF MANAGER"),
     OPENCODE("OPENCODE", "SOFTWARE DEVELOPER"),
-    DEVIN("DEVIN", "AUTONOMOUS ENGINEER"),
-    GROK("GROK", "RESEARCHER / ANALYST"),
-    KILO("KILO", "CLOUD CODER"),
-    HERMES("HERMES", "LOCAL AGENT"),
+    DEVIN("DEVIN", "AI ENGINEER"),
+    GROQ("GROQ", "RESEARCHER"),
+    KILO("KILO", "AI ANALYST"),
+    HERMES("HERMES", "AI ASSISTANT"),
     GENERIC("AGENT", "TEAM MEMBER");
 
     companion object {
@@ -48,7 +48,7 @@ enum class Archetype(val label: String, val job: String) {
                 "opencode" in n || "open code" in n || "open-code" in n -> OPENCODE
                 "kilo" in n -> KILO
                 "hermes" in n -> HERMES
-                "grok" in n -> GROK
+                "groq" in n || "grok" in n -> GROQ
                 else -> GENERIC
             }
         }
@@ -97,7 +97,7 @@ fun deriveStatus(agent: AgentProfile, task: AgentTask?): OfficeStatus {
             "running" -> when {
                 agent.role == "architect" -> OfficeStatus.PLANNING
                 agent.role == "backend" || agent.role == "ui" -> OfficeStatus.CODING
-                Archetype.of(agent) == Archetype.GROK -> OfficeStatus.RESEARCHING
+                Archetype.of(agent) == Archetype.GROQ -> OfficeStatus.RESEARCHING
                 else -> OfficeStatus.WORKING
             }
             "assigned", "pending" -> OfficeStatus.RECEIVING_TASK

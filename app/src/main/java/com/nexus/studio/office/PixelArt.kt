@@ -37,6 +37,8 @@ object OfficeArt {
     private const val WALL_DARK = 0xFF0B101D.toInt()
     private const val CORRIDOR = 0xFF0C1322.toInt()
     private const val CORRIDOR_ALT = 0xFF101A2E.toInt()
+    private const val PLAZA_FLOOR = 0xFF1A1F30.toInt()
+    private const val PLAZA_ALT = 0xFF232B48.toInt()
     private const val DOOR_C = 0xFF3A2F1D.toInt()
     private const val DESK_WOOD = 0xFF3A2E22.toInt()
     private const val DESK_EDGE = 0xFF241B12.toInt()
@@ -66,10 +68,12 @@ object OfficeArt {
     }
 
     fun floorTile(room: OfficeMap.Room?, x: Int, y: Int): ImageBitmap {
-        val base = room?.floor ?: CORRIDOR
-        val alt = room?.floorAlt ?: CORRIDOR_ALT
-        val accent = room?.accent ?: 0xFF22D3EE.toInt()
-        return bmp("fl_${room?.id ?: "cor"}_${x}_$y", 16, 16) { px ->
+        val plaza = room == null && OfficeMap.isPlaza(x, y)
+        val key = if (plaza) "plaza" else room?.id ?: "cor"
+        val base = room?.floor ?: if (plaza) PLAZA_FLOOR else CORRIDOR
+        val alt = room?.floorAlt ?: if (plaza) PLAZA_ALT else CORRIDOR_ALT
+        val accent = room?.accent ?: if (plaza) 0xFF60A5FA.toInt() else 0xFF22D3EE.toInt()
+        return bmp("fl_${key}_${x}_$y", 16, 16) { px ->
             px.rect(0, 0, 16, 16, base)
             // subtle checker + noise
             if ((x + y) % 2 == 0) px.rect(0, 0, 16, 16, blend(base, alt, 0.5f))
@@ -82,7 +86,17 @@ object OfficeArt {
                 px.set(hash(x, y, 7) % 16, hash(x, y, 8) % 16, blend(base, accent, 0.28f))
             }
             // per-room floor motif — keeps rooms visually distinct
-            when (room?.id) {
+            when {
+                plaza -> {   // central hall: compass inlay + wide seams
+                    if (x % 8 == 0 || y % 8 == 0) {
+                        val c = blend(base, 0xFF000000.toInt(), 0.28f)
+                        if (x % 8 == 0) px.vline(0, 0, 16, c)
+                        if (y % 8 == 0) px.hline(0, 0, 16, c)
+                    }
+                    if (x % 16 == 8 && y % 16 == 8)
+                        px.set(7, 7, blend(base, accent, 0.4f))
+                }
+                else -> when (room?.id) {
                 "exec" -> {   // executive: diamond inlay
                     if ((x + y) % 4 == 0) {
                         px.set(0, 0, blend(base, accent, 0.3f)); px.set(15, 0, blend(base, accent, 0.3f))
@@ -90,23 +104,17 @@ object OfficeArt {
                     }
                     if (x % 8 == 4 && y % 8 == 4) px.set(7, 7, blend(base, accent, 0.35f))
                 }
-                "dev", "lab" -> {   // tech rooms: circuit traces + nodes
+                "dev", "eng", "analysis", "server", "taskctl" -> {   // tech rooms: circuit traces + nodes
                     if (x % 8 == 0 && y % 4 == 2) px.hline(0, 2, 16, blend(base, accent, 0.22f))
                     if (y % 8 == 0 && x % 4 == 2) px.vline(2, 0, 16, blend(base, accent, 0.22f))
                     if (x % 8 == 0 && y % 8 == 0) px.rect(7, 7, 2, 2, blend(base, accent, 0.4f))
                 }
-                "research", "meeting" -> {   // analysis rooms: dot grid
+                "research", "meeting", "assistant" -> {   // analysis rooms: dot grid
                     if (x % 4 == 2 && y % 4 == 2) px.set(2, 2, blend(base, accent, 0.3f))
                 }
                 "break" -> {   // warm lounge: plank seams
                     if (y % 8 == 7) px.hline(0, 7, 16, blend(base, 0xFF000000.toInt(), 0.3f))
                 }
-                "bullpen" -> {   // open floor: faint tile grid
-                    if (x % 8 == 0 || y % 8 == 0) {
-                        val c = blend(base, 0xFF000000.toInt(), 0.25f)
-                        if (x % 8 == 0) px.vline(0, 0, 16, c)
-                        if (y % 8 == 0) px.hline(0, 0, 16, c)
-                    }
                 }
             }
         }
@@ -356,29 +364,29 @@ object OfficeArt {
                 pants = 0xFF161D2A.toInt(), shoe = 0xFF0B0F18.toInt(),
                 trim = 0xFF0A0E16.toInt())
             Archetype.DEVIN -> Pal(
-                suit = 0xFF171A22.toInt(), suitD = 0xFF10131B.toInt(),
-                accent = 0xFFA78BFA.toInt(), visor = 0xFFC4B5FD.toInt(),
-                hair = 0xFF0C0E14.toInt(), skin = 0xFF232A3D.toInt(),
-                pants = 0xFF141821.toInt(), shoe = 0xFF0A0D15.toInt(),
-                trim = 0xFF0B0E17.toInt())
-            Archetype.GROK -> Pal(
-                suit = 0xFF1D212B.toInt(), suitD = 0xFF141824.toInt(),
-                accent = 0xFFE2E8F0.toInt(), visor = 0xFFF1F5F9.toInt(),
-                hair = 0xFF0B0D13.toInt(), skin = 0xFF262E40.toInt(),
-                pants = 0xFF151926.toInt(), shoe = 0xFF090C14.toInt(),
-                trim = 0xFF10141F.toInt())
+                suit = 0xFF1A1426.toInt(), suitD = 0xFF120D1C.toInt(),
+                accent = 0xFFF97316.toInt(), visor = 0xFFFB923C.toInt(),
+                hair = 0xFF0D0A18.toInt(), skin = 0xFF33244A.toInt(),
+                pants = 0xFF171022.toInt(), shoe = 0xFF0A0714.toInt(),
+                trim = 0xFF6D28D9.toInt())
+            Archetype.GROQ -> Pal(
+                suit = 0xFFDDE3EE.toInt(), suitD = 0xFFB4BFCE.toInt(),
+                accent = 0xFF8B5CF6.toInt(), visor = 0xFFC4B5FD.toInt(),
+                hair = 0xFF9AA7BD.toInt(), skin = 0xFFE8EEF8.toInt(),
+                pants = 0xFF7C8AA5.toInt(), shoe = 0xFF3A4356.toInt(),
+                trim = 0xFFDDD6FE.toInt())
             Archetype.KILO -> Pal(
-                suit = 0xFF101820.toInt(), suitD = 0xFF0A0F16.toInt(),
-                accent = 0xFF34D399.toInt(), visor = 0xFF6EE7B7.toInt(),
-                hair = 0xFF0A0C10.toInt(), skin = 0xFF1F2836.toInt(),
-                pants = 0xFF131A24.toInt(), shoe = 0xFF080B11.toInt(),
-                trim = 0xFF0C1119.toInt())
+                suit = 0xFF3B1D5E.toInt(), suitD = 0xFF2A1248.toInt(),
+                accent = 0xFFE879F9.toInt(), visor = 0xFFF0ABFC.toInt(),
+                hair = 0xFF1A0B2E.toInt(), skin = 0xFF5B3A8C.toInt(),
+                pants = 0xFF241040.toInt(), shoe = 0xFF120A24.toInt(),
+                trim = 0xFFD8B4FE.toInt())
             Archetype.HERMES -> Pal(
-                suit = 0xFF241A12.toInt(), suitD = 0xFF1A120C.toInt(),
-                accent = 0xFFF59E0B.toInt(), visor = 0xFFFCD34D.toInt(),
-                hair = 0xFF2A2018.toInt(), skin = 0xFF3A2E22.toInt(),
-                pants = 0xFF201812.toInt(), shoe = 0xFF120D08.toInt(),
-                trim = 0xFF1E150E.toInt())
+                suit = 0xFF63B79A.toInt(), suitD = 0xFF3E7D68.toInt(),
+                accent = 0xFF2DD4BF.toInt(), visor = 0xFF5EEAD4.toInt(),
+                hair = 0xFF0F3D34.toInt(), skin = 0xFFD9F2EA.toInt(),
+                pants = 0xFF1E4A40.toInt(), shoe = 0xFF0E2B25.toInt(),
+                trim = 0xFF99F6E4.toInt())
             Archetype.GENERIC -> Pal(
                 suit = 0xFF2B3345.toInt(), suitD = 0xFF1E2635.toInt(),
                 accent = 0xFF22D3EE.toInt(), visor = 0xFF67E8F9.toInt(),
@@ -512,7 +520,7 @@ object OfficeArt {
                 px.hline(4, ty + 5, 8, p.trim)                    // tool belt
                 px.set(5, ty + 5, p.accent); px.set(10, ty + 5, p.accent)
             }
-            Archetype.GROK -> {
+            Archetype.GROQ -> {
                 px.set(3, hy, p.hair); px.set(12, hy, p.hair)    // swept hair
                 px.hline(4, hy + 8, 8, p.trim)                    // jaw trim
                 px.set(7, ty, p.accent); px.set(8, ty, p.accent)  // collar gem
@@ -574,7 +582,7 @@ object OfficeArt {
     fun renderMap(): ImageBitmap {
         val w = OfficeMap.W * OfficeMap.TILE
         val h = OfficeMap.H * OfficeMap.TILE
-        return bmp("map_v1", w, h) { px ->
+        return bmp("map_v2", w, h) { px ->
             px.rect(0, 0, w, h, VOID)
             for (y in 0 until OfficeMap.H) for (x in 0 until OfficeMap.W) {
                 val t = OfficeMap.tile[OfficeMap.idx(x, y)]
