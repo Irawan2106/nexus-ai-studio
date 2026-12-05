@@ -109,6 +109,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     }
 
     var showFeed by remember { mutableStateOf(true) }
+    var feedOpen by remember { mutableStateOf(false) }
     var showTasks by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
     var showCommand by remember { mutableStateOf(false) }
@@ -135,11 +136,18 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                 onInspect = { t -> inspect = t },
                 modifier = Modifier.fillMaxSize(),
             )
-            // right activity panel (overlay, hideable)
+            // right activity panel: compact card by default, tap to expand
             if (showFeed) {
-                OfficeSidePanel(office, messages,
-                    Modifier.align(Alignment.TopEnd).fillMaxHeight()
-                        .width(250.dp).padding(8.dp))
+                if (feedOpen) {
+                    OfficeSidePanel(office, messages,
+                        Modifier.align(Alignment.TopEnd).fillMaxHeight()
+                            .width(250.dp).padding(8.dp),
+                        onCollapse = { feedOpen = false })
+                } else {
+                    FeedPeekCard(office.events.firstOrNull(),
+                        Modifier.align(Alignment.TopEnd).padding(8.dp),
+                        onExpand = { feedOpen = true })
+                }
             }
         }
 
@@ -996,10 +1004,44 @@ private fun RoomSheetBody(
 // ================= SIDE PANEL (feed + comms) =================
 
 @Composable
+private fun FeedPeekCard(
+    latest: OfficeEvent?, modifier: Modifier = Modifier, onExpand: () -> Unit,
+) {
+    Column(
+        modifier
+            .width(210.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(NexusColors.Surface.copy(alpha = 0.92f))
+            .border(1.dp, NexusColors.Border, RoundedCornerShape(12.dp))
+            .clickable(onClick = onExpand)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("LIVE ACTIVITY", style = MaterialTheme.typography.labelSmall,
+                color = NexusColors.Primary, letterSpacing = 1.sp,
+                modifier = Modifier.weight(1f))
+            Text("▲", color = NexusColors.TextSecondary,
+                style = MaterialTheme.typography.labelSmall)
+        }
+        if (latest != null) {
+            Spacer(Modifier.height(4.dp))
+            Text("${latest.agentName.ifBlank { "system" }}: ${latest.text.take(60)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = NexusColors.TextSecondary, maxLines = 2)
+        } else {
+            Spacer(Modifier.height(4.dp))
+            Text("Belum ada aktivitas.", style = MaterialTheme.typography.bodySmall,
+                color = NexusColors.TextSecondary)
+        }
+    }
+}
+
+@Composable
 private fun OfficeSidePanel(
     office: OfficeState,
     messages: List<AgentMessage>,
     modifier: Modifier = Modifier,
+    onCollapse: () -> Unit = {},
 ) {
     val agentNames = office.agents.associate { it.agent.id to it.agent.name }
     Column(
@@ -1011,7 +1053,12 @@ private fun OfficeSidePanel(
             .verticalScroll(rememberScrollState()),
     ) {
         NexusSectionHeader("Live Activity")
-        Spacer(Modifier.height(6.dp))
+        TextButton(onClick = onCollapse,
+            modifier = Modifier.align(Alignment.End)) {
+            Text("Tutup ▼", style = MaterialTheme.typography.labelSmall,
+                color = NexusColors.TextSecondary)
+        }
+        Spacer(Modifier.height(2.dp))
         office.events.take(30).forEach { e ->
             val color = when (e.kind) {
                 EventKind.DONE -> NexusColors.Success
