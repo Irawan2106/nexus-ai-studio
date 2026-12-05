@@ -154,7 +154,6 @@ fun NexusRoot() {
                 }
                 HorizontalDivider(color = NexusColors.Border, thickness = 1.dp)
             }
-            }
         },
         bottomBar = { if (!immersive) NexusBottomBar(nav, current) }
     ) { pad ->
