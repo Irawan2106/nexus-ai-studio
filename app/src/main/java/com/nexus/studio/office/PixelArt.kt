@@ -113,8 +113,8 @@ object OfficeArt {
                         if (x % 8 == 0) px.vline(0, 0, 16, c)
                         if (y % 8 == 0) px.hline(0, 0, 16, c)
                     }
-                    // subtle radial accent toward plaza center
-                    val cx = 29; val cy = 20
+                    // subtle radial accent toward atrium center
+                    val cx = 30; val cy = 20
                     val d = kotlin.math.abs(x - cx) + kotlin.math.abs(y - cy)
                     if (d in 8..10 && (x + y) % 2 == 0)
                         px.set(7, 7, blend(base, accent, 0.3f))
@@ -143,6 +143,16 @@ object OfficeArt {
                     if (y % 8 == 3) px.set((x * 5 + y) % 16, 3, blend(base, 0xFF000000.toInt(), 0.25f))
                 }
                 "break" -> woodFloor(px, x, y, base, alt, accent, light = false)
+                "garden" -> {   // garden court: lawn grass + blades + flowers
+                    val blade = blend(base, 0xFF000000.toInt(), 0.3f)
+                    val lite = blend(base, accent, 0.35f)
+                    if (x % 4 == 1 && y % 4 == 2) px.set(3, 6, blade)
+                    if (x % 4 == 3 && y % 4 == 0) px.set(11, 9, blade)
+                    if (x % 8 == 5 && y % 8 == 3) px.set(7, 4, lite)
+                    if (hash(x, y, 55) % 23 == 0)
+                        px.set(hash(x, y, 56) % 16, hash(x, y, 57) % 16,
+                            blend(base, 0xFFF472B6.toInt(), 0.5f))
+                }
                 else -> woodFloor(px, x, y, base, alt, accent, light = true)
                 }
             }

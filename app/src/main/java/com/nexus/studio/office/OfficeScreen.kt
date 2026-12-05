@@ -663,7 +663,7 @@ private fun DrawScope.drawPlanBoard(
 ) {
     val w = 7.0f * OfficeMap.TILE
     val x0 = OfficeMap.boardPos.first * OfficeMap.TILE - w / 2f
-    val y0 = 13.02f * OfficeMap.TILE
+    val y0 = 15.02f * OfficeMap.TILE
     val shown = rows.take(6)
     val rowH = 8.5f
     val h = 11f + shown.size * rowH + 3f
@@ -1199,10 +1199,11 @@ private fun roomPurpose(id: String?): String = when (id) {
     "eng" -> "Engineering Lab — Devin membangun, mengetes, dan memperbaiki."
     "research" -> "Research Library — Groq meneliti & mencari solusi di sini."
     "meeting" -> "Meeting Room — semua agent bisa berkumpul di sini."
-    "plaza" -> "Command Plaza — pusat komando: papan tugas, rencana live, meja komunal."
+    "plaza" -> "Central Atrium — jantung HQ: papan tugas, monumen komando, meja komunal."
     "break" -> "Break Room — agent merayakan task selesai di sini."
-    "server" -> "Server Room — rack infra & status integrasi kantor."
+    "server" -> "Server Facility — rack infra & status integrasi kantor."
     "obs" -> "Observation Station — monitor status seluruh sistem NEXUS."
+    "garden" -> "Garden Court — courtyard outdoor: taman, jalur, dan tempat santai agent."
     else -> "Open floor — area bersama headquarters."
 }
 
