@@ -803,7 +803,7 @@ private fun DrawScope.drawAgents(
     // depth pass so characters walk behind AND in front of furniture ----
     val world = ArrayList<Any>(OfficeMap.furniture.size + draws.size)
     for (f in OfficeMap.furniture) if (!OfficeArt.isFlatDecal(f.kind)) world += f
-    world += draws
+    draws.forEach { world += it }
     world.sortWith(compareBy({ it.worldDepth() }, { if (it is AgentDraw) 1 else 0 }))
     for (it in world) when (it) {
         is OfficeMap.Furniture -> {
