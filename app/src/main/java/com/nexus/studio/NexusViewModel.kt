@@ -422,6 +422,32 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Recent commits touching [path] in [project]'s repo — powers the
+     *  Observer File Inspector. Returns (shortSha, subject, isoDate). */
+    fun fileCommits(project: NexusProject, path: String,
+                    onResult: (List<Triple<String, String, String>>) -> Unit) =
+        viewModelScope.launch {
+            try {
+                val parts = project.repoFullName.split("/")
+                if (parts.size != 2) { onResult(emptyList()); return@launch }
+                val arr = gh.api.commits(parts[0], parts[1], path, 5)
+                val out = (0 until arr.size()).map { i ->
+                    val c = arr.get(i).asJsonObject
+                    val sha = c.get("sha")?.takeIf { it.isJsonPrimitive }?.asString?.take(7) ?: "?"
+                    val commit = c.get("commit")?.takeIf { it.isJsonObject }?.asJsonObject
+                    val msg = commit?.get("message")?.takeIf { it.isJsonPrimitive }
+                        ?.asString?.lineSequence()?.firstOrNull() ?: ""
+                    val date = commit?.get("author")?.takeIf { it.isJsonObject }
+                        ?.asJsonObject?.get("date")?.takeIf { it.isJsonPrimitive }
+                        ?.asString ?: ""
+                    Triple(sha, msg, date)
+                }
+                onResult(out)
+            } catch (e: Exception) {
+                onResult(emptyList())
+            }
+        }
+
     fun fetchLogs(build: BuildRecord, project: NexusProject, onLogs: (String) -> Unit) =
         viewModelScope.launch {
             try {

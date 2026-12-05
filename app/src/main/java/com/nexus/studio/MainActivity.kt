@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Terminal
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -55,6 +56,7 @@ import com.nexus.studio.office.OfficeViewModel
 import com.nexus.studio.ui.AgentsScreen
 import com.nexus.studio.ui.AgentChatScreen
 import com.nexus.studio.ui.ConsoleScreen
+import com.nexus.studio.ui.ObserverScreen
 import com.nexus.studio.ui.DashboardScreen
 import com.nexus.studio.ui.FactoryScreen
 import com.nexus.studio.core.designsystem.NexusColors
@@ -80,6 +82,7 @@ private val DESTS = listOf(
     Dest("factory", "Factory", Icons.Default.Build),
     Dest("projects", "Projects", Icons.Default.Folder),
     Dest("console", "Console", Icons.Default.Terminal),
+    Dest("observer", "Observer", Icons.Default.Visibility),
     Dest("settings", "Settings", Icons.Default.Settings),
 )
 
@@ -90,6 +93,7 @@ private val ROUTE_TITLES = mapOf(
     "factory" to "APK Factory",
     "projects" to "Projects",
     "console" to "Console",
+    "observer" to "Observer",
     "tasks" to "Task Board",
     "settings" to "Settings",
     "agent/{id}" to "Agent",
@@ -170,6 +174,7 @@ fun NexusRoot() {
                 ProjectDetailScreen(vm, entry.arguments?.getString("id")?.toLongOrNull() ?: 0, nav)
             }
             composable("console") { ConsoleScreen(vm) }
+            composable("observer") { ObserverScreen(vm) }
             composable("tasks") { TasksScreen(vm) }
             composable("settings") { SettingsScreen(vm, nav) }
         }

@@ -108,6 +108,14 @@ interface GitHubApi {
         @Path("ref") ref: String,
     ): JsonObject
 
+    @GET("repos/{owner}/{repo}/commits")
+    suspend fun commits(
+        @Path("owner") owner: String,
+        @Path("repo") repo: String,
+        @Query("path") path: String? = null,
+        @Query("per_page") perPage: Int = 5,
+    ): JsonArray
+
     @GET("repos/{owner}/{repo}/git/trees/{sha}")
     suspend fun tree(
         @Path("owner") owner: String,
