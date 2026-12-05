@@ -318,6 +318,13 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                         .get("workflow_runs")?.takeIf { it.isJsonArray }?.asJsonArray
                     if (arr != null) {
                         val known = db.builds().builds(project.id).first().map { it.runId }.toSet()
+                        // a burst of pushes creates several failed runs for the
+                        // same problem — only auto-fix the newest one
+                        val newestFailedAt = arr.mapNotNull { el ->
+                            val o = el.asJsonObject
+                            o.get("created_at")?.asString?.takeIf {
+                                o.s("conclusion") == "failure" }
+                        }.maxOrNull() ?: ""
                         for (i in 0 until arr.size()) {
                             val r = arr.get(i).asJsonObject
                             val id = r.get("id")?.asLong ?: continue
@@ -337,7 +344,8 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                             val created = r.get("created_at")?.asString ?: ""
                             val t = try { iso.parse(created)?.time ?: 0L } catch (_: Exception) { 0L }
                             val recent = t > 0 && System.currentTimeMillis() - t < 60 * 60_000L
-                            if (recent && rec.status == "completed" && rec.conclusion == "failure") {
+                            if (recent && created == newestFailedAt &&
+                                rec.status == "completed" && rec.conclusion == "failure") {
                                 autoFixBuild(project, rec)
                             }
                         }
