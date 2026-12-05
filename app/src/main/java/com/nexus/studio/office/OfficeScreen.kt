@@ -468,7 +468,8 @@ private fun OfficeMapView(
         val fit = min(viewSize.width / MAP_W.toFloat(),
             viewSize.height / MAP_H.toFloat())
         val s = fit * camScale
-        camOffset = Offset(s * (MAP_W / 2f - a.x), s * (MAP_H / 2f - a.y))
+        camOffset = Offset(s * (MAP_W / 2f - (a.x * OfficeMap.TILE + 8f)),
+            s * (MAP_H / 2f - (a.y * OfficeMap.TILE + 8f)))
     }
 
     // focus camera on the inspected room's center (once per selection)
@@ -479,7 +480,7 @@ private fun OfficeMapView(
         val fit = min(viewSize.width / MAP_W.toFloat(),
             viewSize.height / MAP_H.toFloat())
         val s = fit * camScale
-        val wx = r.cx + 0.5f; val wy = r.cy + 0.5f
+        val wx = (r.cx + 0.5f) * OfficeMap.TILE; val wy = (r.cy + 0.5f) * OfficeMap.TILE
         camOffset = Offset(s * (MAP_W / 2f - wx), s * (MAP_H / 2f - wy))
     }
 
