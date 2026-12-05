@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.job
@@ -606,7 +607,11 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                     db.agents().setStatus(agent.id, "working")
                     agentJobs[agent.id] = coroutineContext.job
                     try {
-                        val outcome = runAgentTask(task, agent)
+                        // hard cap: agent endpoints can hang silently — without
+                        // this a task sits "running" forever and blocks its agent
+                        val outcome = withTimeoutOrNull(10 * 60_000) {
+                            runAgentTask(task, agent)
+                        } ?: throw RuntimeException("agent timeout 10 menit")
                         db.tasks().updateTask(taskId, "completed", agent.id, 100, outcome.summary.take(4000),
                             task.startedAt, System.currentTimeMillis())
                         db.agents().insertMessage(AgentMessage(agentId = agent.id, role = "assistant",
