@@ -114,6 +114,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     var showSettings by remember { mutableStateOf(false) }
     var showCommand by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<OfficeAgent?>(null) }
+    var inspect by remember { mutableStateOf<InspectTarget?>(null) }
     var detailTask by remember { mutableStateOf<AgentTask?>(null) }
 
     Column(Modifier.fillMaxSize().background(NexusColors.Background)) {
@@ -132,6 +133,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                 showLabels = ovm.showLabels, reducedMotion = ovm.reducedMotion || !ovm.animations,
                 perfMode = ovm.perfMode, initialZoom = ovm.zoom,
                 onAgentClick = { oa -> selected = oa },
+                onInspect = { t -> inspect = t },
                 modifier = Modifier.fillMaxSize(),
             )
             // right activity panel (overlay, hideable)
@@ -156,6 +158,13 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
             onOpenChat = { nav.navigate("agent/${oa.agent.id}"); selected = null },
             onDismiss = { selected = null },
         )
+    }
+
+    // ---- furniture / room inspect sheet ----
+    inspect?.let { t ->
+        InspectSheet(t, office, actors,
+            onOpenAgent = { oa -> inspect = null; selected = oa },
+            onDismiss = { inspect = null })
     }
 
     detailTask?.let { t ->
@@ -242,6 +251,7 @@ private fun OfficeMapView(
     showLabels: Boolean, reducedMotion: Boolean, perfMode: Boolean,
     initialZoom: Float = 1f,
     onAgentClick: (OfficeAgent) -> Unit,
+    onInspect: (InspectTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val mapImg = remember { OfficeArt.renderMap() }
@@ -271,8 +281,11 @@ private fun OfficeMapView(
                 }
                 .pointerInput(Unit) {
                     detectTapGestures { tap ->
-                        hitAgent(tap, latestView, latestScale, latestOffset,
-                            latestAgents, latestActors)?.let { onAgentClick(it) }
+                        val oa = hitAgent(tap, latestView, latestScale, latestOffset,
+                            latestAgents, latestActors)
+                        if (oa != null) onAgentClick(oa)
+                        else worldTap(tap, latestView, latestScale, latestOffset)
+                            ?.let { (wx, wy) -> hitObject(wx, wy)?.let(onInspect) }
                     }
                 }
         ) {
@@ -521,6 +534,228 @@ private fun hitAgent(
         }
     }
     return best
+}
+
+// ================= MAP OBJECT INSPECT =================
+
+/** What the user tapped on the map that isn't an agent. */
+private sealed interface InspectTarget {
+    data class Furniture(val f: OfficeMap.Furniture) : InspectTarget
+    /** room == null means the open TASK PLAZA floor. */
+    data class Room(val room: OfficeMap.Room?) : InspectTarget
+}
+
+/** Screen tap → world pixel coords (same transform as the map draw). */
+private fun worldTap(
+    tap: Offset, view: IntSize, camScale: Float, camOffset: Offset,
+): Pair<Float, Float>? {
+    if (view.width == 0) return null
+    val fit = min(view.width / MAP_W.toFloat(), view.height / MAP_H.toFloat())
+    val s = fit * camScale
+    val baseX = (view.width - MAP_W * s) / 2f + camOffset.x
+    val baseY = (view.height - MAP_H * s) / 2f + camOffset.y
+    return ((tap.x - baseX) / s) to ((tap.y - baseY) / s)
+}
+
+/** Furniture first (smallest sprite wins), then room floor / plaza. */
+private fun hitObject(wx: Float, wy: Float): InspectTarget? {
+    var best: OfficeMap.Furniture? = null; var bestArea = Int.MAX_VALUE
+    for (f in OfficeMap.furniture) {
+        if (wx >= f.x * 16f && wx < (f.x + f.w) * 16f &&
+            wy >= f.y * 16f && wy < (f.y + f.h) * 16f) {
+            val area = f.w * f.h
+            if (area < bestArea) { bestArea = area; best = f }
+        }
+    }
+    if (best != null) return InspectTarget.Furniture(best)
+    val tx = (wx / OfficeMap.TILE).toInt(); val ty = (wy / OfficeMap.TILE).toInt()
+    OfficeMap.roomAt(tx, ty)?.let { return InspectTarget.Room(it) }
+    if (OfficeMap.isPlaza(tx, ty)) return InspectTarget.Room(null)
+    return null
+}
+
+private fun furnKindLabel(k: OfficeMap.FurnKind): String = when (k) {
+    OfficeMap.FurnKind.DESK -> "MEJA KERJA"
+    OfficeMap.FurnKind.CHAIR -> "KURSI"
+    OfficeMap.FurnKind.SOFA -> "SOFA"
+    OfficeMap.FurnKind.COFFEE -> "MESIN KOPI"
+    OfficeMap.FurnKind.PLANT -> "TANAMAN"
+    OfficeMap.FurnKind.SHELF -> "RAK"
+    OfficeMap.FurnKind.BOARD -> "PAPAN TUGAS"
+    OfficeMap.FurnKind.TABLE -> "MEJA KOMUNAL"
+    OfficeMap.FurnKind.SCREEN -> "MONITOR"
+    OfficeMap.FurnKind.HOLO -> "HOLOGRAM"
+    OfficeMap.FurnKind.SERVER -> "SERVER RACK"
+    OfficeMap.FurnKind.NEON -> "LAMPON NEON"
+    OfficeMap.FurnKind.RUG -> "KARPET"
+    OfficeMap.FurnKind.LOCKER -> "LOKER"
+    OfficeMap.FurnKind.WHITEBOARD -> "PAPAN TULIS"
+}
+
+private fun furnFlavor(k: OfficeMap.FurnKind): String = when (k) {
+    OfficeMap.FurnKind.DESK -> "Workstation — agent bertugas dari sini."
+    OfficeMap.FurnKind.CHAIR -> "Kursi ergonomis — dirancang untuk 8 jam rendering."
+    OfficeMap.FurnKind.SOFA -> "Sofa lounge — tempat standup meeting versi santai."
+    OfficeMap.FurnKind.COFFEE -> "Mesin kopi — output: kafein & kode."
+    OfficeMap.FurnKind.PLANT -> "Tanaman digital — fotosintesis tetap 0%."
+    OfficeMap.FurnKind.SHELF -> "Rak penyimpanan — penuh dengan data & barang penting."
+    OfficeMap.FurnKind.BOARD -> "Papan tugas pusat — semua pekerjaan tercatat di sini."
+    OfficeMap.FurnKind.TABLE -> "Meja komunal — untuk diskusi & kolaborasi."
+    OfficeMap.FurnKind.SCREEN -> "Monitor — menampilkan sesuatu yang penting."
+    OfficeMap.FurnKind.HOLO -> "Proyeksi hologram — konten tergantung mood sistem."
+    OfficeMap.FurnKind.SERVER -> "Server rack — pendingin resmi kantor ini."
+    OfficeMap.FurnKind.NEON -> "Lampu neon — dekorasi cahaya ANDA."
+    OfficeMap.FurnKind.RUG -> "Karpet — mengurangi nyeri punggung agent."
+    OfficeMap.FurnKind.LOCKER -> "Loker — isinya adalah urusan tim masing-masing."
+    OfficeMap.FurnKind.WHITEBOARD -> "Papan tulis — saksi bisu diskusi larut malam."
+}
+
+private fun roomPurpose(id: String?): String = when (id) {
+    "exec" -> "Kantor CEO — Gemini memimpin, merencanakan, dan mereview dari sini."
+    "dev" -> "Ruang developer — OpenCode menulis kode di sini."
+    "lab" -> "Engineering lab — Devin membangun, mengetes, dan memperbaiki."
+    "research" -> "Ruang riset — Grok menganalisis dan mencari solusi di sini."
+    "meeting" -> "Ruang rapat — semua agent bisa berkumpul di sini."
+    "break" -> "Break room — agent merayakan task selesai di sini."
+    "bullpen" -> "Agent floor — workstation untuk agent tambahan."
+    else -> "Task plaza — papan tugas pusat dan area santai terbuka."
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun InspectSheet(
+    target: InspectTarget,
+    office: OfficeState, actors: Map<Long, ActorState>,
+    onOpenAgent: (OfficeAgent) -> Unit, onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss,
+        containerColor = NexusColors.Surface) {
+        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
+            when (target) {
+                is InspectTarget.Furniture -> FurnSheetBody(target.f, office, actors, onOpenAgent)
+                is InspectTarget.Room -> RoomSheetBody(target.room, office, actors, onOpenAgent)
+            }
+            Spacer(Modifier.height(10.dp))
+            com.nexus.studio.ui.NexusSecondaryButton("Tutup", onDismiss,
+                modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun FurnSheetBody(
+    f: OfficeMap.Furniture, office: OfficeState, actors: Map<Long, ActorState>,
+    onOpenAgent: (OfficeAgent) -> Unit,
+) {
+    val roomName = OfficeMap.room(f.room)?.name ?: "TASK PLAZA"
+    Text(furnKindLabel(f.kind), color = NexusColors.Primary,
+        fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+    Text(roomName, style = MaterialTheme.typography.bodySmall,
+        color = NexusColors.TextSecondary)
+    Spacer(Modifier.height(8.dp))
+    Text(furnFlavor(f.kind), style = MaterialTheme.typography.bodyMedium,
+        color = NexusColors.TextPrimary)
+
+    // desk → show occupant if an agent is standing/sitting at its slot
+    if (f.kind == OfficeMap.FurnKind.DESK) {
+        val slot = OfficeMap.deskSlots.firstOrNull { s ->
+            s.deskX in f.x until f.x + f.w && s.deskY in f.y until f.y + f.h
+        }
+        val occupant = slot?.let { sl ->
+            actors.entries.firstOrNull { (_, a) ->
+                val dx = a.x - sl.x; val dy = a.y - sl.y
+                dx * dx + dy * dy < 3.2f
+            }?.let { (id, _) -> office.agents.firstOrNull { it.agent.id == id } }
+        }
+        Spacer(Modifier.height(10.dp))
+        if (occupant != null) {
+            NexusCard {
+                Text("PENGHUNI", style = MaterialTheme.typography.labelSmall,
+                    color = NexusColors.Warning)
+                Text("${occupant.agent.name} · ${occupant.status.label}",
+                    fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
+            }
+            Spacer(Modifier.height(8.dp))
+            com.nexus.studio.ui.NexusPrimaryButton("Lihat Agent",
+                { onOpenAgent(occupant) }, modifier = Modifier.fillMaxWidth())
+        } else {
+            Text("Belum ada agent di meja ini.",
+                style = MaterialTheme.typography.bodySmall,
+                color = NexusColors.TextSecondary)
+        }
+    }
+
+    // task board → live counts + first active task
+    if (f.kind == OfficeMap.FurnKind.BOARD) {
+        val running = office.tasks.count { it.status == "running" }
+        val queued = office.tasks.count { it.status == "queued" || it.status == "planned" }
+        val done = office.tasks.count { it.status == "completed" }
+        val failed = office.tasks.count { it.status == "failed" }
+        Spacer(Modifier.height(10.dp))
+        NexusCard {
+            Text("STATUS PAPAN", style = MaterialTheme.typography.labelSmall,
+                color = NexusColors.Warning)
+            Text("$running berjalan · $queued antre · $done selesai · $failed gagal",
+                style = MaterialTheme.typography.bodySmall,
+                color = NexusColors.TextPrimary)
+            office.tasks.firstOrNull { it.status == "running" }?.let {
+                Text("Aktif: ${it.title.take(60)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NexusColors.TextSecondary)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RoomSheetBody(
+    room: OfficeMap.Room?, office: OfficeState, actors: Map<Long, ActorState>,
+    onOpenAgent: (OfficeAgent) -> Unit,
+) {
+    val name = room?.name ?: "TASK PLAZA"
+    Text(name, color = NexusColors.Primary,
+        fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+    Spacer(Modifier.height(6.dp))
+    Text(roomPurpose(room?.id), style = MaterialTheme.typography.bodyMedium,
+        color = NexusColors.TextPrimary)
+    Spacer(Modifier.height(10.dp))
+    val occupants = office.agents.filter { oa ->
+        val a = actors[oa.agent.id] ?: return@filter false
+        val tx = a.x.toInt(); val ty = a.y.toInt()
+        if (room != null) {
+            tx in room.x until room.x + room.w && ty in room.y until room.y + room.h
+        } else {
+            OfficeMap.isPlaza(tx, ty)
+        }
+    }
+    Text("PENGHUNI · ${occupants.size}", style = MaterialTheme.typography.labelSmall,
+        color = NexusColors.TextSecondary)
+    if (occupants.isEmpty()) {
+        Text("Kosong — tidak ada agent di sini.",
+            style = MaterialTheme.typography.bodySmall,
+            color = NexusColors.TextSecondary)
+    } else {
+        Spacer(Modifier.height(6.dp))
+        occupants.forEach { oa ->
+            Row(Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(10.dp))
+                .background(NexusColors.Background)
+                .border(1.dp, NexusColors.Border, RoundedCornerShape(10.dp))
+                .clickable { onOpenAgent(oa) }
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(oa.agent.name, fontWeight = FontWeight.SemiBold,
+                        color = NexusColors.TextPrimary)
+                    Text("${oa.archetype.job} · ${oa.status.label}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NexusColors.TextSecondary)
+                }
+                NexusStatusIndicator(officeNexusStatus(oa.status))
+            }
+            Spacer(Modifier.height(6.dp))
+        }
+    }
 }
 
 // ================= SIDE PANEL (feed + comms) =================
