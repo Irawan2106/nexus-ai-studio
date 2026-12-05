@@ -73,7 +73,8 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
 
     // ---------- state ----------
     private val _office = MutableStateFlow(
-        OfficeState(emptyList(), emptyList(), emptyList(), 0, 0, 0))
+        OfficeState(agents = emptyList(), events = emptyList(), tasks = emptyList(),
+            runningCount = 0, doneCount = 0, failCount = 0))
     val office: StateFlow<OfficeState> = _office
 
     private val _actors = MutableStateFlow<Map<Long, ActorState>>(emptyMap())
