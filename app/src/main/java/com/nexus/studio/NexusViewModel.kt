@@ -702,6 +702,7 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 append("\n===END===")
                 append("\nWrite real, complete, compilable code — not snippets or explanations.")
                 append(" If the task only needs a small change, still output the FULL updated file.")
+                append(" NEVER output build.gradle.kts, settings.gradle.kts, gradle.properties or version-catalog files — build config is managed centrally.")
                 append(fetchRepoContext(project, task))
                 append(dependencyContext(task))
             } else {
@@ -721,7 +722,20 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             } else {
                 val committed = mutableListOf<String>()
                 val errors = mutableListOf<String>()
+                val skipped = mutableListOf<String>()
+                // Build config is owned by the Factory template / auto-fix —
+                // feature tasks must not rewrite it (agents emit stale Gradle
+                // setups that break the build, e.g. legacy composeOptions)
+                val isAutoFix = task.title.startsWith("Auto-fix", ignoreCase = true)
+                fun isBuildCritical(p: String) =
+                    p.endsWith("build.gradle.kts") || p.endsWith("build.gradle") ||
+                    p.endsWith("settings.gradle.kts") || p.endsWith("settings.gradle") ||
+                    p.endsWith("gradle.properties") || p.contains("libs.versions.toml")
                 for ((path, content) in files.take(20)) {
+                    if (isBuildCritical(path) && !isAutoFix) {
+                        skipped += path
+                        continue
+                    }
                     try {
                         commitRepoFile(project, path, content,
                             "task #${task.id}: ${task.title.take(60)}")
@@ -733,6 +747,10 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 summary = buildString {
                     append("Committed ${committed.size} file ke ${project.repoFullName}:\n")
                     committed.forEach { append("• ").append(it).append('\n') }
+                    if (skipped.isNotEmpty()) {
+                        append("\nBuild config dilewati (milik template/auto-fix):\n")
+                        skipped.forEach { append("• ").append(it).append('\n') }
+                    }
                     if (errors.isNotEmpty()) {
                         append("\nGagal commit:\n")
                         errors.forEach { append("• ").append(it).append('\n') }
@@ -778,7 +796,12 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             val keywords = (task.title + " " + task.description).lowercase()
                 .split(Regex("\\W+")).filter { it.length > 3 }.toSet()
             fun score(p: String) = keywords.count { p.lowercase().contains(it) }
+            // build config first — agents must see the real Gradle setup before
+            // writing code, and must not rewrite it (see commit guard)
             val must = paths.filter {
+                it.endsWith("build.gradle.kts") || it.endsWith("settings.gradle.kts") ||
+                it.endsWith("gradle.properties")
+            } + paths.filter {
                 it == "API_CONTRACT.md" || it == "README.md" || it.endsWith("/README.md")
             }
             val rest = paths.filter { it !in must }
