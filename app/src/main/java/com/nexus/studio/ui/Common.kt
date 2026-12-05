@@ -496,6 +496,16 @@ private fun buildStatusLine(b: BuildRecord): String {
 
 /** Fire an install intent for a downloaded APK via FileProvider URI. */
 internal fun launchApkInstall(context: android.content.Context, uri: android.net.Uri) {
+    // Android 12+: the installer silently finishes unless the caller may
+    // request package installs — send the user to the per-app toggle first.
+    if (!context.packageManager.canRequestPackageInstalls()) {
+        runCatching {
+            context.startActivity(android.content.Intent(
+                android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                android.net.Uri.parse("package:${context.packageName}")))
+        }
+        return
+    }
     val intent = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
         setDataAndType(uri, "application/vnd.android.package-archive")
         clipData = android.content.ClipData.newUri(context.contentResolver, "apk", uri)
