@@ -239,8 +239,10 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
                         // user already picked — (re)execute the chosen plan
                         cmd.status == "approved" && cmd.chosenIndex >= 0 ->
                             executeChosen(cmd)
-                        // meeting already held (or skipped) → straight to proposals
-                        cmd.skipMeeting || cmd.transcript.isNotBlank() -> {
+                        // meeting already held (or skipped) → straight to proposals;
+                        // "planning" means the transcript was saved even if empty
+                        cmd.skipMeeting || cmd.status == "planning" ||
+                            cmd.transcript.isNotBlank() -> {
                             if (cmd.optionsJson.isBlank()) proposePlans(cmd)
                             else updateCmd(cid, "proposing")
                         }
