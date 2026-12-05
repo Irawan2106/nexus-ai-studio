@@ -1284,7 +1284,7 @@ private fun ApksPanel(office: OfficeState, vm: NexusViewModel) {
     val apks = office.projects.mapNotNull { p ->
         office.builds
             .filter { it.projectId == p.id && it.conclusion == "success" }
-            .maxByOrNull { it.runNumber.takeIf { n -> n > 0 } ?: it.id }
+            .maxByOrNull { it.runNumber }
             ?.let { p to it }
     }
     Spacer(Modifier.height(10.dp))

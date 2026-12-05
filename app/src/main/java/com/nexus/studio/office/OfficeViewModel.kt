@@ -235,7 +235,7 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
                 } catch (_: Exception) { false }
                 a.id to ok
             } }.awaitAll()
-        }.filterValues { !it }.keys
+        }.toMap().filterValues { !it }.keys
         val prev = _unreachable.value
         if (down == prev) return
         _unreachable.value = down
