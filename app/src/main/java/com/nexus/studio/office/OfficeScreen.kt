@@ -649,6 +649,17 @@ private fun DrawScope.drawAmbient(now: Long, reducedMotion: Boolean) {
     }
 }
 
+/** DrawScope.drawText(text,...) derives its layout constraint from the
+ *  remaining canvas width, which goes negative for offscreen labels and
+ *  crashes the app. Measure first, then draw the layout result directly. */
+private fun DrawScope.drawLabel(
+    tm: androidx.compose.ui.text.TextMeasurer, text: String,
+    topLeft: Offset, style: TextStyle,
+) {
+    drawText(tm.measure(text, style), color = style.color,
+        topLeft = topLeft)
+}
+
 private fun DrawScope.drawRoomLabels(tm: androidx.compose.ui.text.TextMeasurer,
                                       s: Float) {
     val style = TextStyle(color = NexusColors.TextSecondary.copy(alpha = 0.35f),
@@ -656,10 +667,10 @@ private fun DrawScope.drawRoomLabels(tm: androidx.compose.ui.text.TextMeasurer,
     for (r in OfficeMap.rooms) {
         val label = r.name
         val wpx = tm.measure(label, style).size.width
-        drawText(tm, label,
-            topLeft = Offset(ObliqueArt.tileX(r.cx.toFloat()) + ObliqueArt.TILE_PX / 2f - wpx / 2f,
+        drawLabel(tm, label,
+            Offset(ObliqueArt.tileX(r.cx.toFloat()) + ObliqueArt.TILE_PX / 2f - wpx / 2f,
                 ObliqueArt.tileY(r.innerY.toFloat()) + 6f),
-            style = style)
+            style)
     }
 }
 
@@ -744,8 +755,8 @@ private fun DrawScope.drawPlanBoard(
     drawRoundRect(NexusColors.Primary.copy(alpha = 0.75f),
         Offset(x0, y0), Size(w, h), cornerRadius = CornerRadius(3f),
         style = Stroke(width = 1f))
-    drawText(tm, title.take(24), topLeft = Offset(x0 + 4f, y0 + 2.5f),
-        style = TextStyle(color = NexusColors.Primary, fontSize = (6.4f / s).sp,
+    drawLabel(tm, title.take(24), Offset(x0 + 4f, y0 + 2.5f),
+        TextStyle(color = NexusColors.Primary, fontSize = (6.4f / s).sp,
             fontWeight = FontWeight.Bold))
     shown.forEachIndexed { i, r ->
         val (mark, col) = when (r.status) {
@@ -756,14 +767,14 @@ private fun DrawScope.drawPlanBoard(
         }
         val label = "${r.title.take(15)}" +
             (if (r.agent.isNotBlank() && r.status == "running") " ·${r.agent.take(8)}" else "")
-        drawText(tm, "$mark $label",
-            topLeft = Offset(x0 + 4f, y0 + 11f + i * rowH),
-            style = TextStyle(color = col, fontSize = (6f / s).sp))
+        drawLabel(tm, "$mark $label",
+            Offset(x0 + 4f, y0 + 11f + i * rowH),
+            TextStyle(color = col, fontSize = (6f / s).sp))
     }
     if (rows.size > shown.size) {
-        drawText(tm, "+${rows.size - shown.size} tahap lagi",
-            topLeft = Offset(x0 + 4f, y0 + 11f + shown.size * rowH),
-            style = TextStyle(color = NexusColors.TextSecondary,
+        drawLabel(tm, "+${rows.size - shown.size} tahap lagi",
+            Offset(x0 + 4f, y0 + 11f + shown.size * rowH),
+            TextStyle(color = NexusColors.TextSecondary,
                 fontSize = (5.6f / s).sp))
     }
 }
@@ -794,7 +805,7 @@ private fun DrawScope.drawApkAlert(
     val style = TextStyle(color = NexusColors.Primary, fontSize = (7f / s).sp,
         fontWeight = FontWeight.Bold)
     val tw = tm.measure(label, style).size.width
-    drawText(tm, label, topLeft = Offset(cx - tw / 2f, cy - 4f), style = style)
+    drawLabel(tm, label, Offset(cx - tw / 2f, cy - 4f), style)
 }
 
 private fun DrawScope.drawConnectors(
@@ -936,9 +947,9 @@ private fun DrawScope.drawAgentOverlay(
         // thinking agents get a floating "?" — real state, not decoration
         if (d.pose == OfficeArt.Pose.THINK && !reducedMotion) {
             val bob = kotlin.math.round(kotlin.math.sin(now / 300.0) * 1.5).toFloat()
-            drawText(tm, "?",
-                topLeft = Offset(fx - 4f, headY - 36f + bob),
-                style = TextStyle(color = Color(0xFF7DD3FC),
+            drawLabel(tm, "?",
+                Offset(fx - 4f, headY - 36f + bob),
+                TextStyle(color = Color(0xFF7DD3FC),
                     fontSize = (11f / s).sp, fontWeight = FontWeight.Bold))
         }
 
@@ -955,7 +966,7 @@ private fun DrawScope.drawAgentOverlay(
             drawRoundRect(NexusColors.Surface.copy(alpha = 0.85f),
                 Offset(lx - 3f, ly - 1f), Size(tw + 6f, 11f),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f))
-            drawText(tm, label, topLeft = Offset(lx, ly - 0.5f), style = style)
+            drawLabel(tm, label, Offset(lx, ly - 0.5f), style)
         }
 
         // user-triggered emote floating above the head (~8s, gentle bob)
@@ -970,7 +981,7 @@ private fun DrawScope.drawAgentOverlay(
             drawRoundRect(Color.Black.copy(alpha = 0.45f),
                 Offset(ex - 2f, ey - 2f), Size(ew + 4f, 13f),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f))
-            drawText(tm, emote.first, topLeft = Offset(ex, ey - 1f), style = eStyle)
+            drawLabel(tm, emote.first, Offset(ex, ey - 1f), eStyle)
         }
 
         // speech bubble: fresh event wins; otherwise persistent "what am I
@@ -989,7 +1000,7 @@ private fun DrawScope.drawAgentOverlay(
             drawRoundRect(NexusColors.Border, Offset(bx, by), Size(bw, bh),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
                 style = Stroke(width = 1f))
-            drawText(tm, text, topLeft = Offset(bx + 5f, by + 2.5f), style = style)
+            drawLabel(tm, text, Offset(bx + 5f, by + 2.5f), style)
         } else if (oa.status.isBusy || oa.status == OfficeStatus.COMPLETED ||
             oa.status == OfficeStatus.FAILED) {
             var text = when {
@@ -1016,7 +1027,7 @@ private fun DrawScope.drawAgentOverlay(
             drawRoundRect(col.copy(alpha = 0.8f), Offset(bx, by), Size(bw, bh),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
                 style = Stroke(width = 1f))
-            drawText(tm, text, topLeft = Offset(bx + 5f, by + 2.5f), style = style)
+            drawLabel(tm, text, Offset(bx + 5f, by + 2.5f), style)
         } else if (discussions.containsKey(oa.agent.id)) {
             // live meeting: show their latest real statement (or "thinking")
             val line = discussions[oa.agent.id]?.take(48) ?: "…"
@@ -1033,7 +1044,7 @@ private fun DrawScope.drawAgentOverlay(
                 Offset(bx, by), Size(bw, bh),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
                 style = Stroke(width = 1f))
-            drawText(tm, line, topLeft = Offset(bx + 5f, by + 2.5f), style = style)
+            drawLabel(tm, line, Offset(bx + 5f, by + 2.5f), style)
         } else if (oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE &&
             !a.moving) {
             // ambient activity notification bubble — only once arrived
@@ -1050,7 +1061,7 @@ private fun DrawScope.drawAgentOverlay(
             drawRoundRect(col.copy(alpha = 0.8f), Offset(bx, by), Size(bw, bh),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
                 style = Stroke(width = 1f))
-            drawText(tm, text, topLeft = Offset(bx + 5f, by + 2.5f), style = style)
+            drawLabel(tm, text, Offset(bx + 5f, by + 2.5f), style)
         }
 
         // floating "z z z" while napping (only when actually asleep on spot)
@@ -1059,10 +1070,10 @@ private fun DrawScope.drawAgentOverlay(
                 fontWeight = FontWeight.Bold)
             for (i in 0..2) {
                 val t = ((now / 500L + i * 2L) % 6L) / 6f
-                drawText(tm, "z",
-                    topLeft = Offset(fx + 12f + i * 4f,
+                drawLabel(tm, "z",
+                    Offset(fx + 12f + i * 4f,
                         headY - 10f - t * 24f),
-                    style = zs.copy(color = Color(0xFF94A3B8).copy(alpha = (1f - t) * 0.9f)))
+                    zs.copy(color = Color(0xFF94A3B8).copy(alpha = (1f - t) * 0.9f)))
             }
         }
     }
