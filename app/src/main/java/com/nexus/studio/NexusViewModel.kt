@@ -1169,6 +1169,7 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
      */
     suspend fun planStagesNow(
         request: String, stagesJson: String, projectId: Long,
+        specJson: String = "",
     ): List<Long> {
         val arr = try {
             com.google.gson.JsonParser.parseString(stagesJson).asJsonArray
@@ -1187,7 +1188,9 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
                 description = "Analyze this request and produce the shared API contract for the whole project. " +
                     "Output MUST be a single ===FILE: API_CONTRACT.md=== block containing: package name, " +
                     "module/class list, public function signatures, data model fields, and file ownership per task area. " +
-                    "All other tasks will code against this contract.\n\nRequest: $request",
+                    "All other tasks will code against this contract.\n\nRequest: $request" +
+                    if (specJson.isBlank()) "" else
+                        "\n\n--- BLUEPRINT YANG DISETUJUI USER (wajib ikuti) ---\n$specJson",
                 agentId = architect?.id ?: 0,
                 projectId = projectId,
                 priority = 1,
@@ -1199,7 +1202,9 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
             val id = db.tasks().insertTask(AgentTask(
                 title = o.s("title") ?: "Stage ${i + 1}",
                 description = (o.s("description") ?: "") +
-                    "\n\n--- RENCANA TERPILIH ---\n$request",
+                    "\n\n--- RENCANA TERPILIH ---\n$request" +
+                    if (specJson.isBlank()) "" else
+                        "\n\n--- BLUEPRINT UI (wajib ikuti persis) ---\n$specJson",
                 agentId = 0,
                 projectId = projectId,
                 priority = 2,

@@ -29,12 +29,14 @@ enum class OfficeStatus {
     }
 }
 
-/** The four canonical office characters + generic overflow agents. */
+/** Office characters — one per agent family + generic overflow agents. */
 enum class Archetype(val label: String, val job: String) {
     GEMINI("GEMINI", "CEO / HEAD MANAGER"),
     OPENCODE("OPENCODE", "SOFTWARE DEVELOPER"),
     DEVIN("DEVIN", "AUTONOMOUS ENGINEER"),
     GROK("GROK", "RESEARCHER / ANALYST"),
+    KILO("KILO", "CLOUD CODER"),
+    HERMES("HERMES", "LOCAL AGENT"),
     GENERIC("AGENT", "TEAM MEMBER");
 
     companion object {
@@ -44,6 +46,8 @@ enum class Archetype(val label: String, val job: String) {
                 "gemini" in n -> GEMINI
                 "devin" in n -> DEVIN
                 "opencode" in n || "open code" in n || "open-code" in n -> OPENCODE
+                "kilo" in n -> KILO
+                "hermes" in n -> HERMES
                 "grok" in n -> GROK
                 else -> GENERIC
             }

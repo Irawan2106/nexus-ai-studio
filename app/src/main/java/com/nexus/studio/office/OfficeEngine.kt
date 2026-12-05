@@ -155,6 +155,8 @@ class OfficeEngine {
             Archetype.OPENCODE -> "dev"
             Archetype.DEVIN -> "lab"
             Archetype.GROK -> "research"
+            Archetype.KILO -> "lab"
+            Archetype.HERMES -> "dev"
             Archetype.GENERIC -> "bullpen"
         }
     }

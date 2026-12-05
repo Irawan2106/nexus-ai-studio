@@ -125,6 +125,21 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     // ---------- agent health: real reachability probe ----------
     private val _unreachable = MutableStateFlow<Set<Long>>(emptySet())
 
+    // ---------- user-triggered emotes: agentId -> (emoji, expiresAtMs) ----------
+    private val _emotes = MutableStateFlow<Map<Long, Pair<String, Long>>>(emptyMap())
+    val emotes: StateFlow<Map<Long, Pair<String, Long>>> = _emotes
+
+    /** Show [emoji] floating over the agent's head for ~8 seconds. */
+    fun emote(agentId: Long, emoji: String) {
+        _emotes.value = _emotes.value +
+            (agentId to (emoji to System.currentTimeMillis() + 8_000))
+    }
+
+    fun liveEmotes(now: Long): Map<Long, String> =
+        _emotes.value.mapNotNull { (id, p) ->
+            if (p.second > now) id to p.first else null
+        }.toMap()
+
     /** Publish reduced state with unreachable agents flipped to OFFLINE. */
     private fun publishOffice(st: OfficeState) {
         val un = _unreachable.value
@@ -402,19 +417,19 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
         val project = if (cmd.projectId != 0L) db.projects().byId(cmd.projectId) else null
         val discussion = cmd.transcript.ifBlank { "(tanpa diskusi — langsung rencana)" }
         val prompt = """Tim baru saja selesai membahas request project ini.
-Susun TEPAT 3 opsi rencana implementasi yang berbeda (misal: A=versi minimal cepat, B=fitur lengkap, C=pendekatan alternatif). Tiap opsi berisi gambaran aplikasi dan tahapan kerja.
+Susun TEPAT 3 opsi rencana APLIKASI yang berbeda dan SPESIFIK (misal: A=versi minimal cepat, B=fitur lengkap, C=pendekatan alternatif). Setiap opsi harus punya blueprint UI detail — jangan vague, agent yang mengerjakan harus bisa langsung membangun dari spec ini.
 
 Return ONLY a JSON array of 3 objects, no other text:
-[{"key":"A","title":"nama pendek","vision":"2-3 kalimat: seperti apa aplikasinya, fitur utama, kesan visualnya","stages":[{"title":"tahap kerja","role":"architect|ui|backend","description":"detail singkat tahap ini"}]}]
+[{"key":"A","title":"nama pendek","appName":"nama aplikasi final","vision":"2-3 kalimat: seperti apa aplikasinya, fitur utama, kesan visualnya","features":["fitur konkret 1","fitur konkret 2"],"screens":[{"name":"nama layar","elements":[{"type":"button|field|input|text|card|list|icon|image","label":"teks/label elemen","pos":"top|upper|center|lower|bottom|left|right"}]}],"style":"gaya visual detail: tema warna, font, mood","agentPrompt":"instruksi detail untuk agent pembangun: apa yang harus dibuat persis","stages":[{"title":"tahap kerja","role":"architect|ui|backend","description":"detail singkat tahap ini"}]}]
 
-Aturan: tiap opsi 3-6 stages berurutan logis; role harus architect/ui/backend; vision dalam Bahasa Indonesia.
+Aturan: tiap opsi 3-6 stages berurutan logis; role harus architect/ui/backend; vision dalam Bahasa Indonesia; screens 2-4 layar per opsi dengan 3-8 elemen per layar; pos menentukan posisi elemen di layar; agentPrompt harus spesifik (layout, komponen, data yang tampil).
 Project: ${project?.let { "${it.name} (package ${it.packageName}, ${it.language}, UI ${it.ui})" } ?: "belum terikat project"}
 Request: ${cmd.request}
 
 --- HASIL DISKUSI TIM ---
 $discussion"""
         val optionsJson = try {
-            val reply = withTimeout(120_000) {
+            val reply = withTimeout(180_000) {
                 agentClient.sendChat(manager.baseUrl,
                     secrets.agentKey(manager.id).ifBlank { manager.apiKey },
                     manager.model,
@@ -438,6 +453,20 @@ $discussion"""
 
     /** Parse + sanitize the manager's options JSON; "" when unrecoverable. */
     private fun normalizeOptions(reply: String): String {
+        fun JsonObject.s(key: String): String? =
+            get(key)?.takeIf { it.isJsonPrimitive }?.asString
+        fun strings(el: com.google.gson.JsonElement?, cap: Int, len: Int): com.google.gson.JsonArray {
+            val out = com.google.gson.JsonArray()
+            el?.takeIf { it.isJsonArray }?.asJsonArray?.let { a ->
+                for (i in 0 until minOf(a.size(), cap)) {
+                    val v = a.get(i)
+                    if (v.isJsonPrimitive) out.add(v.asString.take(len))
+                }
+            }
+            return out
+        }
+        val elemTypes = setOf("button","field","input","text","card","list","icon","image")
+        val elemPos = setOf("top","upper","center","lower","bottom","left","right")
         return try {
             val raw = reply.substringAfter("[").substringBeforeLast("]")
             val arr = com.google.gson.JsonParser.parseString("[$raw]").asJsonArray
@@ -455,10 +484,39 @@ $discussion"""
                         })
                     }
                 }
+                // blueprint UI: bounded screens/elements so the picker can draw mockups
+                val screens = com.google.gson.JsonArray()
+                o.getAsJsonArray("screens")?.let { sa ->
+                    for (j in 0 until minOf(sa.size(), 4)) {
+                        val sc = sa.get(j).asJsonObject
+                        val elems = com.google.gson.JsonArray()
+                        sc.getAsJsonArray("elements")?.let { ea ->
+                            for (k in 0 until minOf(ea.size(), 8)) {
+                                val e = ea.get(k).asJsonObject
+                                val type = e.s("type")?.lowercase() ?: "text"
+                                elems.add(com.google.gson.JsonObject().apply {
+                                    addProperty("type", if (type in elemTypes) type else "text")
+                                    addProperty("label", e.s("label") ?: "")
+                                    val pos = e.s("pos")?.lowercase() ?: "center"
+                                    addProperty("pos", if (pos in elemPos) pos else "center")
+                                })
+                            }
+                        }
+                        screens.add(com.google.gson.JsonObject().apply {
+                            addProperty("name", sc.s("name") ?: "Layar ${j + 1}")
+                            add("elements", elems)
+                        })
+                    }
+                }
                 out.add(com.google.gson.JsonObject().apply {
                     addProperty("key", o.s("key") ?: ('A' + i).toString())
                     addProperty("title", o.s("title") ?: "Opsi ${'A' + i}")
                     addProperty("vision", o.s("vision") ?: "")
+                    addProperty("appName", o.s("appName") ?: "")
+                    add("features", strings(o.get("features"), 8, 90))
+                    add("screens", screens)
+                    addProperty("style", o.s("style") ?: "")
+                    addProperty("agentPrompt", o.s("agentPrompt") ?: "")
                     add("stages", stages)
                 })
             }
@@ -496,8 +554,11 @@ $discussion"""
                     projectId = cmd.projectId, selfAssign = true)
                 updateCmd(cmd.id, "executing")
             } else {
+                // blueprint (everything except stages) rides along into every
+                // task description so agents build to the agreed spec
+                val spec = opt.deepCopy().asJsonObject.apply { remove("stages") }.toString()
                 val ids = nexus().planStagesNow(cmd.request, stages.toString(),
-                    cmd.projectId)
+                    cmd.projectId, specJson = spec)
                 if (ids.isEmpty()) {
                     updateCmd(cmd.id, "failed")
                 } else {

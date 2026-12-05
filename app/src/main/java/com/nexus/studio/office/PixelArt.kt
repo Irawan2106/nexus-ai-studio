@@ -330,9 +330,10 @@ object OfficeArt {
         SLEEP, GAME, READ, COFFEE, STRETCH, PHONE, MEET
     }
 
-    /** 16x22 chibi android. pose selects the frame; archetype selects palette. */
-    fun agentSprite(arch: Archetype, pose: Pose): ImageBitmap =
-        bmp("ag_${arch.name}_$pose", 16, 22) { px -> drawAgent(px, arch, pose) }
+    /** 16x22 chibi android. pose selects the frame; archetype selects palette.
+     *  [seed] (agent id) jitters GENERIC agents so no two look identical. */
+    fun agentSprite(arch: Archetype, pose: Pose, seed: Long = 0): ImageBitmap =
+        bmp("ag_${arch.name}_${seed}_$pose", 16, 22) { px -> drawAgent(px, arch, pose, seed) }
 
     private data class Pal(
         val suit: Int, val suitD: Int, val accent: Int, val visor: Int,
@@ -340,7 +341,8 @@ object OfficeArt {
         val trim: Int,
     )
 
-    private fun pal(arch: Archetype): Pal = when (arch) {
+    private fun pal(arch: Archetype, seed: Long = 0): Pal {
+        val p = when (arch) {
         Archetype.GEMINI -> Pal(
             suit = 0xFFE9EEF6.toInt(), suitD = 0xFFB9C4D6.toInt(),
             accent = 0xFF22D3EE.toInt(), visor = 0xFF7DEBFF.toInt(),
@@ -365,20 +367,62 @@ object OfficeArt {
             hair = 0xFF0B0D13.toInt(), skin = 0xFF262E40.toInt(),
             pants = 0xFF151926.toInt(), shoe = 0xFF090C14.toInt(),
             trim = 0xFF10141F.toInt())
+        Archetype.KILO -> Pal(
+            suit = 0xFF101820.toInt(), suitD = 0xFF0A0F16.toInt(),
+            accent = 0xFF34D399.toInt(), visor = 0xFF6EE7B7.toInt(),
+            hair = 0xFF0A0C10.toInt(), skin = 0xFF1F2836.toInt(),
+            pants = 0xFF131A24.toInt(), shoe = 0xFF080B11.toInt(),
+            trim = 0xFF0C1119.toInt())
+        Archetype.HERMES -> Pal(
+            suit = 0xFF241A12.toInt(), suitD = 0xFF1A120C.toInt(),
+            accent = 0xFFF59E0B.toInt(), visor = 0xFFFCD34D.toInt(),
+            hair = 0xFF2A2018.toInt(), skin = 0xFF3A2E22.toInt(),
+            pants = 0xFF201812.toInt(), shoe = 0xFF120D08.toInt(),
+            trim = 0xFF1E150E.toInt())
         Archetype.GENERIC -> Pal(
             suit = 0xFF2B3345.toInt(), suitD = 0xFF1E2635.toInt(),
             accent = 0xFF22D3EE.toInt(), visor = 0xFF67E8F9.toInt(),
             hair = 0xFF3A4356.toInt(), skin = 0xFF3B465E.toInt(),
             pants = 0xFF232B3C.toInt(), shoe = 0xFF141926.toInt(),
             trim = 0xFF1A2233.toInt())
+        }
+        // GENERIC agents get a per-id hue jitter on accent/visor so each
+        // team member looks distinct even without a dedicated archetype
+        if (arch == Archetype.GENERIC && seed != 0L) {
+            val hue = ((seed * 37) % 360).toInt()
+            val jAccent = hsv(hue, 0.75f, 0.95f)
+            val jVisor = hsv(hue, 0.65f, 1.0f)
+            val jSuit = hsv((hue + 200) % 360, 0.25f, 0.32f)
+            return p.copy(accent = jAccent, visor = jVisor,
+                suit = jSuit, suitD = shade(jSuit, 0.8f),
+                trim = shade(jAccent, 0.7f))
+        }
+        return p
+    }
+
+    private fun hsv(h: Float, s: Float, v: Float): Int {
+        val c = v * s; val x = c * (1 - kotlin.math.abs((h / 60f) % 2 - 1))
+        val m = v - c
+        val (r, g, b) = when (h.toInt() / 60 % 6) {
+            0 -> Triple(c, x, 0f); 1 -> Triple(x, c, 0f); 2 -> Triple(0f, c, x)
+            3 -> Triple(0f, x, c); 4 -> Triple(x, 0f, c); else -> Triple(c, 0f, x)
+        }
+        return 0xFF000000.toInt() or
+            (((r + m) * 255).toInt() shl 16) or (((g + m) * 255).toInt() shl 8) or
+            ((b + m) * 255).toInt()
+    }
+
+    private fun shade(color: Int, f: Float): Int {
+        fun ch(sh: Int) = (((color shr sh) and 0xFF) * f).toInt().coerceIn(0, 255)
+        return 0xFF000000.toInt() or (ch(16) shl 16) or (ch(8) shl 8) or ch(0)
     }
 
     /**
      * 16x22 chibi android, front view. Head x3-12 (hair cap + visor face),
      * slim torso x4-11, arms hugging the body, legs x4-6 / x9-11.
      */
-    private fun drawAgent(px: Px, arch: Archetype, pose: Pose) {
-        val p = pal(arch)
+    private fun drawAgent(px: Px, arch: Archetype, pose: Pose, seed: Long = 0) {
+        val p = pal(arch, seed)
         var headDy = 0
         var bob = 0
         var legL = 0; var legR = 0
@@ -475,6 +519,21 @@ object OfficeArt {
             }
             Archetype.GENERIC -> {
                 px.hline(4, hy + 1, 8, p.trim)
+            }
+            Archetype.KILO -> {
+                px.hline(3, hy + 1, 10, p.accent)                 // antenna band
+                px.set(7, hy, p.accent); px.set(8, hy, p.accent)  // dish nub
+                px.set(5, ty + 1, p.accent); px.set(10, ty + 2, p.accent)
+                px.set(6, ty + 3, p.accent); px.set(9, ty + 4, p.accent)  // data nodes
+                px.hline(4, ty + 5, 8, p.trim)                    // utility belt
+                px.set(7, ty + 5, p.accent)
+            }
+            Archetype.HERMES -> {
+                px.hline(3, hy + 2, 10, p.accent)                 // scarf wrap
+                px.set(3, hy + 4, p.accent); px.set(12, hy + 4, p.accent)
+                px.hline(5, ty + 1, 6, p.accent)                  // satchel strap
+                px.rect(10, ty + 3, 2, 3, p.trim)                 // satchel
+                px.set(6, ty + 4, p.accent)
             }
         }
 

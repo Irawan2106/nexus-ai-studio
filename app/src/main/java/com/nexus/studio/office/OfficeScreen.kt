@@ -74,6 +74,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.geometry.CornerRadius
@@ -116,6 +117,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     val messages by ovm.db.agents().recentMessages().collectAsState(initial = emptyList())
     val busy by vm.busy.collectAsState()
     val commands by ovm.commands.collectAsState()
+    val emotes by ovm.emotes.collectAsState()
     val isLandscape = LocalConfiguration.current.orientation ==
         Configuration.ORIENTATION_LANDSCAPE
 
@@ -150,6 +152,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                 tickMs = ovm.tickIntervalMs, discussions = ovm.discussLines,
                 planTitle = executing?.let { planTitleOf(it, office) },
                 planRows = planRows,
+                emotes = emotes,
                 controlsLift = if (showTasks) 120.dp else 10.dp,
                 onAgentClick = { oa -> selected = oa },
                 onInspect = { t -> inspect = t },
@@ -206,6 +209,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                     tickMs = ovm.tickIntervalMs, discussions = ovm.discussLines,
                     planTitle = executing?.let { planTitleOf(it, office) },
                     planRows = planRows,
+                    emotes = emotes,
                     onAgentClick = { oa -> selected = oa },
                     onInspect = { t -> inspect = t },
                     modifier = Modifier.fillMaxSize(),
@@ -235,7 +239,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     // ---- agent detail sheet ----
     selected?.let { oa ->
         AgentDetailSheet(
-            oa = oa,
+            oa = oa, ovm = ovm,
             lastMessage = messages.firstOrNull { it.agentId == oa.agent.id },
             onOpenChat = { nav.navigate("agent/${oa.agent.id}"); selected = null },
             onDismiss = { selected = null },
@@ -356,6 +360,7 @@ private fun OfficeMapView(
     initialZoom: Float = 1f,
     tickMs: Int = 120, discussions: Map<Long, String> = emptyMap(),
     planTitle: String? = null, planRows: List<PlanRow> = emptyList(),
+    emotes: Map<Long, Pair<String, Long>> = emptyMap(),
     controlsLift: Dp = 10.dp,
     onAgentClick: (OfficeAgent) -> Unit,
     onInspect: (InspectTarget) -> Unit,
@@ -414,7 +419,7 @@ private fun OfficeMapView(
                     drawPlanBoard(tm, planTitle, planRows, s)
                 drawConnectors(office.events, actors, nowMs, s)
                 drawAgents(office.agents, actors, office.events, nowMs, reducedMotion,
-                    showLabels, tm, s, tickMs, discussions)
+                    showLabels, tm, s, tickMs, discussions, emotes)
             }
         }
 
@@ -616,6 +621,7 @@ private fun DrawScope.drawAgents(
     events: List<OfficeEvent>, now: Long, reducedMotion: Boolean, showLabels: Boolean,
     tm: androidx.compose.ui.text.TextMeasurer, s: Float,
     tickMs: Int = 120, discussions: Map<Long, String> = emptyMap(),
+    emotes: Map<Long, Pair<String, Long>> = emptyMap(),
 ) {
     val sorted = agents.sortedBy { actors[it.agent.id]?.y ?: 0f }
     for (oa in sorted) {
@@ -625,7 +631,7 @@ private fun DrawScope.drawAgents(
         val rx = a.fx + (a.x - a.fx) * t
         val ry = a.fy + (a.y - a.fy) * t
         val pose = pickPose(oa, a, now, reducedMotion, discussions)
-        val sprite = OfficeArt.agentSprite(oa.archetype, pose)
+        val sprite = OfficeArt.agentSprite(oa.archetype, pose, seed = oa.agent.id)
         // idle sway + facing flip keep sprites from looking pasted-on
         val sway = if (!a.moving && !reducedMotion)
             kotlin.math.round(kotlin.math.sin(now / 300.0) * 1.2).toInt() else 0
@@ -666,6 +672,21 @@ private fun DrawScope.drawAgents(
                 Offset(lx - 3f, ly - 1f), Size(tw + 6f, 11f),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f))
             drawText(tm, label, topLeft = Offset(lx, ly - 0.5f), style = style)
+        }
+
+        // user-triggered emote floating above the head (~8s, gentle bob)
+        val emote = emotes[oa.agent.id]
+        if (emote != null && emote.second > now) {
+            val bob = if (reducedMotion) 0f
+                else kotlin.math.round(kotlin.math.sin(now / 180.0) * 1.5f)
+            val eStyle = TextStyle(fontSize = (12f / s).sp)
+            val ew = tm.measure(emote.first, eStyle).size.width
+            val ex = rx * OfficeMap.TILE - ew / 2f
+            val ey = top - 46f + bob
+            drawRoundRect(Color.Black.copy(alpha = 0.45f),
+                Offset(ex - 2f, ey - 2f), Size(ew + 4f, 13f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(4f))
+            drawText(tm, emote.first, topLeft = Offset(ex, ey - 1f), style = eStyle)
         }
 
         // speech bubble: fresh event wins; otherwise persistent "what am I
@@ -1576,7 +1597,7 @@ private fun OfficeTaskStrip(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AgentDetailSheet(
-    oa: OfficeAgent, lastMessage: AgentMessage?,
+    oa: OfficeAgent, ovm: OfficeViewModel, lastMessage: AgentMessage?,
     onOpenChat: () -> Unit, onDismiss: () -> Unit,
 ) {
     val a = oa.agent
@@ -1620,7 +1641,17 @@ private fun AgentDetailSheet(
                     style = MaterialTheme.typography.bodySmall,
                     color = NexusColors.TextSecondary)
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(10.dp))
+            SheetTag("EKSPRESI")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("😀", "😎", "🤔", "😴", "🔥", "❤️", "😤", "🎉").forEach { e ->
+                    TextButton(onClick = { ovm.emote(oa.agent.id, e); onDismiss() },
+                        modifier = Modifier.size(40.dp)) {
+                        Text(e, fontSize = 20.sp)
+                    }
+                }
+            }
+            Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 com.nexus.studio.ui.NexusPrimaryButton("Open Chat", onOpenChat,
                     modifier = Modifier.weight(1f))
@@ -1828,10 +1859,19 @@ private fun OfficeCommandDialog(vm: NexusViewModel, ovm: OfficeViewModel,
 
 // ================= PLAN OPTIONS DIALOG =================
 
+private data class MockElement(val type: String, val label: String, val pos: String)
+private data class MockScreen(val name: String, val elements: List<MockElement>)
+
 private data class PlanOption(
     val key: String, val title: String, val vision: String,
     val stages: List<Pair<String, String>>,   // title to role
+    val appName: String = "", val features: List<String> = emptyList(),
+    val screens: List<MockScreen> = emptyList(), val style: String = "",
+    val agentPrompt: String = "",
 )
+
+private fun jstr(o: com.google.gson.JsonObject, k: String): String =
+    o.get(k)?.takeIf { it.isJsonPrimitive }?.asString ?: ""
 
 /** Parse the manager's optionsJson into displayable plan cards. */
 private fun parseOptions(json: String): List<PlanOption> {
@@ -1842,16 +1882,37 @@ private fun parseOptions(json: String): List<PlanOption> {
             val stages = o.getAsJsonArray("stages")?.let { sa ->
                 (0 until sa.size()).mapNotNull { j ->
                     val s = sa.get(j).asJsonObject
-                    val t = s.get("title")?.takeIf { it.isJsonPrimitive }?.asString
-                        ?: return@mapNotNull null
-                    t to (s.get("role")?.takeIf { it.isJsonPrimitive }?.asString ?: "")
+                    val t = jstr(s, "title").ifBlank { return@mapNotNull null }
+                    t to jstr(s, "role")
                 }
             } ?: emptyList()
+            val screens = o.getAsJsonArray("screens")?.let { sa ->
+                (0 until sa.size()).mapNotNull { j ->
+                    val sc = sa.get(j).asJsonObject
+                    val elems = sc.getAsJsonArray("elements")?.let { ea ->
+                        (0 until ea.size()).mapNotNull { k ->
+                            val e = ea.get(k).asJsonObject
+                            MockElement(jstr(e, "type").ifBlank { "text" },
+                                jstr(e, "label"), jstr(e, "pos").ifBlank { "center" })
+                        }
+                    } ?: emptyList()
+                    MockScreen(jstr(sc, "name").ifBlank { "Layar ${j + 1}" }, elems)
+                }
+            } ?: emptyList()
+            val features = o.getAsJsonArray("features")?.let { fa ->
+                (0 until fa.size()).mapNotNull {
+                    fa.get(it).takeIf { v -> v.isJsonPrimitive }?.asString }
+            } ?: emptyList()
             PlanOption(
-                key = o.get("key")?.takeIf { it.isJsonPrimitive }?.asString ?: "${'A' + i}",
-                title = o.get("title")?.takeIf { it.isJsonPrimitive }?.asString ?: "Opsi ${'A' + i}",
-                vision = o.get("vision")?.takeIf { it.isJsonPrimitive }?.asString ?: "",
+                key = jstr(o, "key").ifBlank { "${'A' + i}" },
+                title = jstr(o, "title").ifBlank { "Opsi ${'A' + i}" },
+                vision = jstr(o, "vision"),
                 stages = stages,
+                appName = jstr(o, "appName"),
+                features = features,
+                screens = screens,
+                style = jstr(o, "style"),
+                agentPrompt = jstr(o, "agentPrompt"),
             )
         }
     } catch (_: Exception) { emptyList() }
@@ -1866,12 +1927,13 @@ private fun PlanOptionsDialog(cmd: OfficeCommand, ovm: OfficeViewModel,
                               onChoose: (Int) -> Unit) {
     val options = remember(cmd.optionsJson) { parseOptions(cmd.optionsJson) }
     var postponed by remember(cmd.id) { mutableStateOf(false) }
+    var detailIdx by remember { mutableStateOf(-1) }
     if (postponed) return
     AlertDialog(
         onDismissRequest = {},   // must pick — "Nanti" just hides for now
         title = { Text("Pilih Rencana — ${cmd.request.take(40)}") },
         text = {
-            Column(Modifier.height(420.dp).verticalScroll(rememberScrollState())) {
+            Column(Modifier.height(460.dp).verticalScroll(rememberScrollState())) {
                 Text("Manager sudah menyiapkan opsi. Pilih yang mau dikerjakan:",
                     style = MaterialTheme.typography.bodySmall,
                     color = NexusColors.TextSecondary)
@@ -1888,10 +1950,32 @@ private fun PlanOptionsDialog(cmd: OfficeCommand, ovm: OfficeViewModel,
                                 color = NexusColors.TextPrimary,
                                 modifier = Modifier.weight(1f))
                         }
+                        if (opt.appName.isNotBlank()) {
+                            Spacer(Modifier.height(2.dp))
+                            Text("📱 ${opt.appName}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NexusColors.Primary)
+                        }
                         if (opt.vision.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
                             Text(opt.vision, style = MaterialTheme.typography.bodySmall,
                                 color = NexusColors.TextSecondary)
+                        }
+                        // live wireframe preview of the first screen
+                        opt.screens.firstOrNull()?.let { sc ->
+                            Spacer(Modifier.height(6.dp))
+                            MockupPhone(sc, modifier = Modifier.fillMaxWidth())
+                            Text("mockup: ${sc.name}" +
+                                if (opt.screens.size > 1) " (+${opt.screens.size - 1} layar)" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NexusColors.TextSecondary)
+                        }
+                        if (opt.features.isNotEmpty()) {
+                            Spacer(Modifier.height(4.dp))
+                            Text(opt.features.take(3).joinToString("  •  ") +
+                                if (opt.features.size > 3) "  •…" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = NexusColors.TextSecondary, maxLines = 2)
                         }
                         if (opt.stages.isNotEmpty()) {
                             Spacer(Modifier.height(6.dp))
@@ -1902,9 +1986,17 @@ private fun PlanOptionsDialog(cmd: OfficeCommand, ovm: OfficeViewModel,
                             }
                         }
                         Spacer(Modifier.height(8.dp))
-                        com.nexus.studio.ui.NexusPrimaryButton(
-                            "Pilih Opsi ${opt.key}", { onChoose(i) },
-                            modifier = Modifier.fillMaxWidth())
+                        Row {
+                            if (opt.screens.isNotEmpty() || opt.agentPrompt.isNotBlank()) {
+                                com.nexus.studio.ui.NexusSecondaryButton(
+                                    "Visual", { detailIdx = i },
+                                    modifier = Modifier.weight(1f))
+                                Spacer(Modifier.width(8.dp))
+                            }
+                            com.nexus.studio.ui.NexusPrimaryButton(
+                                "Pilih Opsi ${opt.key}", { onChoose(i) },
+                                modifier = Modifier.weight(1f))
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                 }
@@ -1919,5 +2011,134 @@ private fun PlanOptionsDialog(cmd: OfficeCommand, ovm: OfficeViewModel,
         dismissButton = {
             TextButton(onClick = { postponed = true }) { Text("Nanti") }
         },
+    )
+    // full blueprint detail: every screen as a wireframe + spec + agent prompt
+    if (detailIdx in options.indices) {
+        PlanDetailDialog(options[detailIdx],
+            onChoose = { onChoose(detailIdx); detailIdx = -1 },
+            onClose = { detailIdx = -1 })
+    }
+}
+
+// ================= BLUEPRINT MOCKUP + DETAIL =================
+
+/** pos → vertical zone rank so elements cluster like a real layout. */
+private fun zoneRank(pos: String): Int = when (pos) {
+    "top" -> 0; "upper" -> 1; "left" -> 1; "right" -> 1
+    "center" -> 2; "lower" -> 3; "bottom" -> 4; else -> 2
+}
+
+private fun elemColor(type: String): Color = when (type) {
+    "button" -> NexusColors.Primary
+    "field", "input" -> NexusColors.Warning
+    "card", "list" -> NexusColors.Success
+    "image", "icon" -> NexusColors.TextSecondary
+    else -> NexusColors.TextSecondary
+}
+
+/** Phone-frame wireframe of one screen's elements, grouped by pos zone. */
+@Composable
+private fun MockupPhone(sc: MockScreen, modifier: Modifier = Modifier) {
+    val ordered = remember(sc) {
+        sc.elements.sortedBy { zoneRank(it.pos) }
+    }
+    Column(
+        modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(NexusColors.Background)
+            .border(1.5.dp, NexusColors.Primary.copy(alpha = 0.5f),
+                RoundedCornerShape(14.dp))
+            .padding(8.dp),
+    ) {
+        Text(sc.name, style = MaterialTheme.typography.labelSmall,
+            color = NexusColors.Primary, fontWeight = FontWeight.Bold,
+            maxLines = 1)
+        Spacer(Modifier.height(6.dp))
+        ordered.forEach { e ->
+            Row(
+                Modifier.fillMaxWidth()
+                    .padding(vertical = 1.5.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(elemColor(e.type).copy(alpha = 0.14f))
+                    .border(1.dp, elemColor(e.type).copy(alpha = 0.45f),
+                        RoundedCornerShape(6.dp))
+                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(e.type.take(1).uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = elemColor(e.type), fontWeight = FontWeight.Bold)
+                Spacer(Modifier.width(5.dp))
+                Text(e.label.ifBlank { e.type },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NexusColors.TextPrimary, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f))
+            }
+        }
+        if (ordered.isEmpty())
+            Text("(layar kosong)", style = MaterialTheme.typography.bodySmall,
+                color = NexusColors.TextSecondary)
+    }
+}
+
+/** Big scrollable blueprint: all screens, features, style, agent prompt, stages. */
+@Composable
+private fun PlanDetailDialog(opt: PlanOption, onChoose: () -> Unit, onClose: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onClose,
+        title = { Text("OPSI ${opt.key} — ${opt.title}") },
+        text = {
+            Column(Modifier.height(480.dp).verticalScroll(rememberScrollState())) {
+                if (opt.appName.isNotBlank())
+                    Text("Aplikasi: ${opt.appName}", fontWeight = FontWeight.SemiBold,
+                        color = NexusColors.Primary)
+                if (opt.vision.isNotBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(opt.vision, style = MaterialTheme.typography.bodySmall,
+                        color = NexusColors.TextSecondary)
+                }
+                if (opt.features.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    SheetTag("FITUR")
+                    opt.features.forEach {
+                        Text("• $it", style = MaterialTheme.typography.bodySmall,
+                            color = NexusColors.TextPrimary)
+                    }
+                }
+                if (opt.screens.isNotEmpty()) {
+                    Spacer(Modifier.height(10.dp))
+                    SheetTag("WIREFRAME · ${opt.screens.size} LAYAR")
+                    opt.screens.forEach { MockupPhone(it, Modifier.fillMaxWidth())
+                        .padding(vertical = 4.dp) }
+                }
+                if (opt.style.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    SheetTag("GAYA VISUAL")
+                    Text(opt.style, style = MaterialTheme.typography.bodySmall,
+                        color = NexusColors.TextSecondary)
+                }
+                if (opt.agentPrompt.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    SheetTag("PROMPT AGENT")
+                    Text(opt.agentPrompt,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NexusColors.TextPrimary)
+                }
+                if (opt.stages.isNotEmpty()) {
+                    Spacer(Modifier.height(8.dp))
+                    SheetTag("TAHAPAN")
+                    opt.stages.forEachIndexed { j, (t, role) ->
+                        Text("${j + 1}. $t${if (role.isNotBlank()) " · $role" else ""}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NexusColors.TextPrimary)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            com.nexus.studio.ui.NexusPrimaryButton("Pilih Opsi ${opt.key}", onChoose)
+        },
+        dismissButton = { TextButton(onClick = onClose) { Text("Kembali") } },
     )
 }
