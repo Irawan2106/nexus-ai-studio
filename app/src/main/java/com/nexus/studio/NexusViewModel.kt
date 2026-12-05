@@ -1044,7 +1044,7 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
         // leftovers → spread across the least-loaded agents so work
         // doesn't pile onto whoever matches the role first
         suspend fun leastLoaded(role: String): AgentProfile? {
-            val load = db.tasks().openTasks().first()
+            val load = db.tasks().openTasks()
                 .groupingBy { it.agentId }.eachCount()
             val enabled = all.filter { it.enabled }
             val roleMatch = enabled.filter {
