@@ -84,10 +84,7 @@ object ObliqueArt {
 
     private fun materialOf(roomId: String): String = when (roomId) {
         "garden" -> "grass"
-        "server", "obs" -> "panel"
-        "plaza", "display" -> "paver"
-        "exec", "meeting", "lounge", "break" -> "carpet"
-        else -> "wood"
+        else -> "ceramic"
     }
 
     // ------------------------------------------------------------------
@@ -155,40 +152,41 @@ object ObliqueArt {
         val col = if ((x + y) % 2 == 0) base else alt
         c.rectArt(X, Y, ART.toFloat(), ART.toFloat(), col)
         val dark = shade(col, 0.78f); val lite = lit(col, 0.9f)
-        when (materialOf(rid)) {
-            "grass" -> {
-                repeat(4) {
-                    val bx = X + 1 + (h2(x, y, it + 11) % 14)
-                    val by = Y + 1 + (h2(x, y, it + 51) % 14)
-                    c.lineArt(bx, by, bx, by - 2.4f, dark, 1f)
-                }
-                if (h2(x, y, 91) % 14 == 0)
-                    c.rectArt(X + 3 + (h2(x, y, 92) % 9), Y + 3 + (h2(x, y, 93) % 9),
-                        1.4f, 1.4f, accent)
+        if (materialOf(rid) == "grass") {
+            repeat(4) {
+                val bx = X + 1 + (h2(x, y, it + 11) % 14)
+                val by = Y + 1 + (h2(x, y, it + 51) % 14)
+                c.lineArt(bx, by, bx, by - 2.4f, dark, 1f)
             }
-            "panel" -> {
-                c.rectArt(X + 1, Y + 1, ART - 2f, ART - 2f, shade(col, 0.5f))
-                c.rectArt(X + 2, Y + 2, ART - 3f, 1.6f, dark)
-                c.rectArt(X + 3, Y + ART - 4, 1.6f, 1.6f, argb(60, 220, 110))
-                c.rectArt(X + 6, Y + ART - 4, 1.6f, 1.6f, argb(230, 170, 50))
-            }
-            "paver" -> {
-                paint.color = dark; paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f
-                c.drawRect(X + 1, Y + 1, X + ART - 1, Y + ART - 1, paint)
-                c.rectArt(X + ART / 2 - 0.7f, Y + ART / 2 - 0.7f, 1.4f, 1.4f, lite)
-            }
-            "carpet" -> {
-                paint.color = dark; paint.style = Paint.Style.STROKE; paint.strokeWidth = 1f
-                c.drawRect(X + 2, Y + 2, X + ART - 2, Y + ART - 2, paint)
-                c.rectArt(X + ART / 2 - 0.7f, Y + ART / 2 - 0.7f, 1.4f, 1.4f, accent)
-            }
-            else -> {                        // wood planks
-                val py = Y + ((x * 5 + y * 3) % 3) * 4f
-                c.lineArt(X, py, X + ART, py, dark, 1f)
-                val vx = X + ((x * 7 + y) % 5) * 3f
-                c.lineArt(vx, Y, vx, Y + ART, dark, 1f)
-                c.lineArt(X + 2, Y + 2, X + 8, Y + 2, lite, 1f)
-            }
+            if (h2(x, y, 91) % 14 == 0)
+                c.rectArt(X + 3 + (h2(x, y, 92) % 9), Y + 3 + (h2(x, y, 93) % 9),
+                    1.4f, 1.4f, accent)
+        } else {
+            // glossy black/white ceramic checker — base `col` is repurposed
+            // as the light/dark phase so rooms still read as distinct zones
+            val light = (x + y + ((x / 8 + y / 8) % 2)) % 2 == 0
+            val body = if (light) CERAMIC_W else CERAMIC_B
+            c.rectArt(X, Y, ART.toFloat(), ART.toFloat(), body)
+            // glaze gradient: lit crown top-left, shaded toe bottom-right
+            c.polyArt(floatArrayOf(X, Y, X + ART, Y, X, Y + ART * 0.55f),
+                if (light) Color.argb(70, 255, 255, 255)
+                else Color.argb(80, 6, 8, 14))
+            paint.color = if (light) argb(210, 210, 220) else argb(52, 56, 70)
+            paint.alpha = 90; paint.style = Paint.Style.FILL
+            c.drawRect(X, Y + ART * 0.45f, X + ART, Y + ART, paint)
+            paint.alpha = 255
+            // specular streak — the "glossy" sell
+            val sx = X + 3 + (h2(x, y, 61) % 6)
+            c.lineArt(sx, Y + 2.5f, sx + 5f, Y + 2.5f,
+                if (light) argb(255, 255, 255) else argb(150, 160, 190), 1.2f)
+            // grout joints
+            paint.color = argb(30, 32, 42); paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 1f
+            c.drawRect(X + 0.5f, Y + 0.5f, X + ART - 0.5f, Y + ART - 0.5f, paint)
+            // occasional glaze smudge keeps it from looking CG-flat
+            if (h2(x, y, 71) % 9 == 0)
+                c.ovalArt(X + 4, Y + 5, X + 11, Y + 12,
+                    if (light) argb(190, 190, 205) else argb(40, 44, 58))
         }
         c.rectArt(X + ART - 2, Y + ART - 2, 1.4f, 1.4f, accent)
     }
@@ -202,6 +200,8 @@ object ObliqueArt {
 
     private val CORRIDOR_FLOOR = argb(0x3E, 0x3A, 0x2E)
     private val CORRIDOR_ALT = argb(0x4C, 0x47, 0x38)
+    private val CERAMIC_W = argb(0xEA, 0xE8, 0xE2)
+    private val CERAMIC_B = argb(0x18, 0x1A, 0x22)
 
     private fun isExteriorWall(x: Int, y: Int): Boolean {
         for ((dx, dy) in listOf(0 to -1, 0 to 1, -1 to 0, 1 to 0))
