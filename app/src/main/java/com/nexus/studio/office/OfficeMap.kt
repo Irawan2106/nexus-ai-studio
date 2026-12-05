@@ -47,29 +47,29 @@ object OfficeMap {
     /** Zone bounds (bounding boxes — real shapes come from the ASCII map). */
     val rooms = listOf(
         Room("exec", "EXECUTIVE", 2, 1, 12, 11,
-            floor = 0xFF1B1737.toInt(), floorAlt = 0xFF241F4A.toInt(), accent = 0xFFFBBF24.toInt()),
+            floor = 0xFF241F33.toInt(), floorAlt = 0xFF2E2740.toInt(), accent = 0xFFFBBF24.toInt()),
         Room("dev", "DEV STUDIO", 19, 1, 16, 12,
-            floor = 0xFF12262B.toInt(), floorAlt = 0xFF183440.toInt(), accent = 0xFFFB923C.toInt()),
+            floor = 0xFF1D2B2E.toInt(), floorAlt = 0xFF26363B.toInt(), accent = 0xFFFB923C.toInt()),
         Room("research", "RESEARCH", 38, 1, 16, 11,
-            floor = 0xFF2B1E33.toInt(), floorAlt = 0xFF38264A.toInt(), accent = 0xFFF0ABFC.toInt()),
+            floor = 0xFF2A2233.toInt(), floorAlt = 0xFF362B42.toInt(), accent = 0xFFF0ABFC.toInt()),
         Room("lounge", "LOUNGE", 2, 13, 12, 14,
-            floor = 0xFF2E2019.toInt(), floorAlt = 0xFF3B2A1F.toInt(), accent = 0xFFFB923C.toInt()),
+            floor = 0xFF33261E.toInt(), floorAlt = 0xFF402F24.toInt(), accent = 0xFFFB923C.toInt()),
         Room("meeting", "MEETING", 2, 28, 15, 10,
-            floor = 0xFF16301F.toInt(), floorAlt = 0xFF1E3D27.toInt(), accent = 0xFF4ADE80.toInt()),
+            floor = 0xFF1E3325.toInt(), floorAlt = 0xFF27402E.toInt(), accent = 0xFF4ADE80.toInt()),
         Room("plaza", "CENTRAL ATRIUM", 14, 13, 33, 16,
-            floor = 0xFF3B372F.toInt(), floorAlt = 0xFF474338.toInt(), accent = 0xFF7DD3FC.toInt()),
+            floor = 0xFF3E3A2E.toInt(), floorAlt = 0xFF4C4738.toInt(), accent = 0xFF7DD3FC.toInt()),
         Room("display", "PROJECT DISPLAY", 16, 27, 29, 2,
-            floor = 0xFF2C1524.toInt(), floorAlt = 0xFF3A1B30.toInt(), accent = 0xFFF472B6.toInt()),
+            floor = 0xFF331B2A.toInt(), floorAlt = 0xFF41223A.toInt(), accent = 0xFFF472B6.toInt()),
         Room("eng", "ENGINEERING", 47, 13, 16, 18,
-            floor = 0xFF2A1B12.toInt(), floorAlt = 0xFF38220F.toInt(), accent = 0xFFFB923C.toInt()),
+            floor = 0xFF332217.toInt(), floorAlt = 0xFF422B1D.toInt(), accent = 0xFFFB923C.toInt()),
         Room("break", "BREAK ROOM", 15, 32, 12, 9,
-            floor = 0xFF3D2F1E.toInt(), floorAlt = 0xFF4A3A26.toInt(), accent = 0xFFFBBF24.toInt()),
+            floor = 0xFF453522.toInt(), floorAlt = 0xFF54422B.toInt(), accent = 0xFFFBBF24.toInt()),
         Room("server", "SERVER ROOM", 46, 31, 10, 10,
-            floor = 0xFF171310.toInt(), floorAlt = 0xFF201A16.toInt(), accent = 0xFF22D3EE.toInt()),
+            floor = 0xFF1C1613.toInt(), floorAlt = 0xFF251E19.toInt(), accent = 0xFF22D3EE.toInt()),
         Room("obs", "OBSERVATION", 57, 31, 6, 10,
-            floor = 0xFF10201F.toInt(), floorAlt = 0xFF172B29.toInt(), accent = 0xFF38BDF8.toInt()),
+            floor = 0xFF16221F.toInt(), floorAlt = 0xFF1E2D29.toInt(), accent = 0xFF38BDF8.toInt()),
         Room("garden", "GARDEN COURT", 15, 31, 31, 12,
-            floor = 0xFF2F4A1C.toInt(), floorAlt = 0xFF3D5F27.toInt(), accent = 0xFF86EFAC.toInt()),
+            floor = 0xFF33511E.toInt(), floorAlt = 0xFF3F6228.toInt(), accent = 0xFF86EFAC.toInt()),
     )
     private val roomById = rooms.associateBy { it.id }
     fun room(id: String): Room? = roomById[id]
@@ -99,14 +99,14 @@ object OfficeMap {
         "   #AAAAAAAA# ................................. #GGGGGGGGGGGG#",
         "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
         "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAAD.................................DGGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAA#.................................#GGGGGG#####GGG#",
-        "  #AAAAAAAAAA#.................................#GGGGG#     #GG#",
-        "  #AAAAAAAAAA#.................................#GGGGG#     #GG#",
-        "  #AAAAAAAAAA#.................................#GGGGG#     #GG#",
-        "  #AAAAAAAAAAD.................................#GGGGG#     #GG#",
-        "  #AAAAAAAAAA#.................................#GGGGG#     #GG#",
+        "  #AAAAAAAAAA#............YYY...YYYYYYYY.......#GGGGGGGGGGGGGG#",
+        "  #AAAAAAAAAAD............YYY...YYYYYYYY.......DGGGGGGGGGGGGGG#",
+        "  #AAAAAAAAAA#............YYY...YYYYYYYY.......#GGGGGG#####GGG#",
+        "  #AAAAAAAAAA#............YYY...YYYYYYYY.......#GGGGG#     #GG#",
+        "  #AAAAAAAAAA#............YYY...YYYYYYYY.......#GGGGG#     #GG#",
+        "  #AAAAAAAAAA#............YYY...YYYYYYYY.......#GGGGG#     #GG#",
+        "  #AAAAAAAAAAD............YYY...YYYYYYYY.......#GGGGG#     #GG#",
+        "  #AAAAAAAAAA#............YYY...YYYYYYYY.......#GGGGG#     #GG#",
         "   #AAAAAAAA# .................................DGGGGGG#####GGG#",
         "    ########  ................................. #GGGGGGGGGGGG#",
         "              ..PPPPPPPPPPPPPPPPPPPPPPPPPPPPP..  ###GGGGGGGG#",
@@ -126,7 +126,6 @@ object OfficeMap {
         "  YYYYYYYYYYYYYYYYYYYYYYYYYYYY.YYYYYY.YYYYYYYYYYYYYYYYYYYYYYYYY",
         "  YYYYYYYYYYYYYYYYYYYYYYYYYYYY.YYYYYY.YYYYYYYYYYYYYYYYYYYYYYYYY",
         ""
-    )
 
     /** ASCII letter -> zone room id. '.' handled separately (atrium). */
     private val zoneLetter = mapOf(
@@ -306,6 +305,36 @@ object OfficeMap {
         furn(FurnKind.PLANT, 16, 14, 1, 1, "plaza")
         furn(FurnKind.PLANT, 45, 25, 1, 1, "plaza")
         furn(FurnKind.NEON, 26, 13, 8, 1, "plaza", blocking = false)
+        // atrium life: corner planters, bench pairs, path lighting
+        listOf(15 to 14, 45 to 14, 15 to 27, 45 to 27, 20 to 28, 42 to 28).forEach { (px, py) ->
+            furn(FurnKind.PLANT, px, py, 1, 1, "plaza") }
+        furn(FurnKind.TABLE, 24, 19, 2, 1, "plaza")
+        furn(FurnKind.CHAIR, 24, 20, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.CHAIR, 25, 20, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.TABLE, 38, 22, 2, 1, "plaza")
+        furn(FurnKind.CHAIR, 38, 21, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.CHAIR, 39, 21, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.RUG, 30, 22, 6, 2, "plaza", blocking = false)
+        furn(FurnKind.NEON, 15, 21, 3, 1, "plaza", blocking = false)
+        furn(FurnKind.NEON, 42, 18, 3, 1, "plaza", blocking = false)
+        // walkway carpets crossing the atrium
+        listOf(20 to 20, 20 to 25, 34 to 20, 34 to 25).forEach { (rx, ry) ->
+            furn(FurnKind.RUG, rx, ry, 8, 1, "plaza", blocking = false) }
+        // command plaza: holo stage + communal tables + planter grid
+        furn(FurnKind.HOLO, 31, 17, 3, 1, "plaza", blocking = false)
+        furn(FurnKind.TABLE, 30, 18, 4, 1, "plaza")
+        furn(FurnKind.CHAIR, 30, 19, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.CHAIR, 33, 19, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.TABLE, 22, 22, 3, 1, "plaza")
+        furn(FurnKind.CHAIR, 22, 23, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.CHAIR, 24, 23, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.TABLE, 40, 19, 3, 1, "plaza")
+        furn(FurnKind.CHAIR, 40, 20, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.CHAIR, 42, 20, 1, 1, "plaza", blocking = false)
+        listOf(17 to 17, 29 to 15, 37 to 16, 44 to 22, 17 to 25, 29 to 27,
+            37 to 26, 44 to 16).forEach { (px, py) ->
+            furn(FurnKind.PLANT, px, py, 1, 1, "plaza") }
+        furn(FurnKind.RUG, 29, 19, 6, 3, "plaza", blocking = false)
 
         // ---------- PROJECT DISPLAY gallery (x16-44, y27-28) ----------
         desk("display", 30, 27, 2, 31, 28)
@@ -385,6 +414,8 @@ object OfficeMap {
         furn(FurnKind.CHAIR, 39, 40, 1, 1, "garden", blocking = false)
         furn(FurnKind.PLANT, 20, 41, 1, 1, "garden")
         furn(FurnKind.PLANT, 45, 41, 1, 1, "garden")
+        listOf(17 to 33, 23 to 33, 30 to 36, 44 to 36, 50 to 36).forEach { (px, py) ->
+            furn(FurnKind.PLANT, px, py, 1, 1, "garden") }
     }
 
     // ================= WALKABILITY =================
