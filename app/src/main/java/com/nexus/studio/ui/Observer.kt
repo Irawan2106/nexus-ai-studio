@@ -1031,7 +1031,7 @@ private fun TerminalTab(
     }
 
     detail?.let { e -> ExecDetailDialog(vm, e, agentName(e.agentId),
-        projectName(e.projectId), onDismiss = { detail = null })
+        projectName(e.projectId), onDismiss = { detail = null }) }
 }
 
 private fun execStatusColor(s: String): Color = when (s) {
