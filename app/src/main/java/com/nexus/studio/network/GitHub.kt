@@ -170,6 +170,12 @@ private fun freeModelsFor(baseUrl: String): List<String> {
             "openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b")
         u.contains("generativelanguage") -> listOf(
             "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.5-flash")
+        u.contains("kilo.ai") -> listOf(
+            "nvidia/nemotron-3-ultra-550b-a55b:free",
+            "nvidia/nemotron-3.5-super-vl:free",
+            "nvidia/nemotron-3.5-lightning:free",
+            "baidu/ernie-5.5-flash-preview:free",
+            "recursive/flint-v1.1:free")
         u.contains("x.ai") -> listOf("grok-3-mini", "grok-2-latest")
         u.contains("openai.com") -> listOf("gpt-4.1-mini", "gpt-4o-mini")
         u.contains("localhost") || u.contains("127.0.0.1") -> emptyList()
