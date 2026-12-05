@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -441,8 +440,11 @@ private fun DrawScope.drawAgents(
             drawText(tm, label, topLeft = Offset(lx, ly - 0.5f), style = style)
         }
 
-        // speech bubble for fresh events
-        bubbleFor(oa, events, now)?.let { (text, color) ->
+        // speech bubble: fresh event wins; otherwise persistent "what am I
+        // doing" bubble while the agent is busy / just finished / failed
+        val evt = bubbleFor(oa, events, now)
+        if (evt != null) {
+            val (text, color) = evt
             val style = TextStyle(color = NexusColors.TextPrimary,
                 fontSize = (7.5f / s).sp)
             val tw = tm.measure(text, style).size.width
@@ -452,6 +454,33 @@ private fun DrawScope.drawAgents(
             drawRoundRect(color.copy(alpha = 0.95f), Offset(bx, by), Size(bw, bh),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f))
             drawRoundRect(NexusColors.Border, Offset(bx, by), Size(bw, bh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
+                style = Stroke(width = 1f))
+            drawText(tm, text, topLeft = Offset(bx + 5f, by + 2.5f), style = style)
+        } else if (oa.status.isBusy || oa.status == OfficeStatus.COMPLETED ||
+            oa.status == OfficeStatus.FAILED) {
+            var text = when {
+                oa.status == OfficeStatus.COMPLETED -> "Tugas selesai!"
+                oa.status == OfficeStatus.FAILED -> "Tugas gagal!"
+                oa.task != null -> oa.task.title.take(30)
+                else -> oa.status.label
+            }
+            val style = TextStyle(color = NexusColors.TextPrimary,
+                fontSize = (7.5f / s).sp)
+            // shrink until it fits inside the bubble cap
+            while (text.length > 6 &&
+                tm.measure(text, style).size.width > 104f) {
+                text = text.dropLast(2)
+            }
+            val tw = tm.measure(text, style).size.width
+            val bw = (tw + 10f).coerceAtMost(120f); val bh = 12f
+            val bx = (a.x * OfficeMap.TILE - bw / 2f).coerceIn(2f, MAP_W - bw - 2f)
+            val by = top - 30f
+            val col = officeStatusColor(oa.status)
+            drawRoundRect(NexusColors.Surface.copy(alpha = 0.92f),
+                Offset(bx, by), Size(bw, bh),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f))
+            drawRoundRect(col.copy(alpha = 0.8f), Offset(bx, by), Size(bw, bh),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
                 style = Stroke(width = 1f))
             drawText(tm, text, topLeft = Offset(bx + 5f, by + 2.5f), style = style)
@@ -591,7 +620,7 @@ private fun furnKindLabel(k: OfficeMap.FurnKind): String = when (k) {
     OfficeMap.FurnKind.SCREEN -> "MONITOR"
     OfficeMap.FurnKind.HOLO -> "HOLOGRAM"
     OfficeMap.FurnKind.SERVER -> "SERVER RACK"
-    OfficeMap.FurnKind.NEON -> "LAMPON NEON"
+    OfficeMap.FurnKind.NEON -> "LAMPU NEON"
     OfficeMap.FurnKind.RUG -> "KARPET"
     OfficeMap.FurnKind.LOCKER -> "LOKER"
     OfficeMap.FurnKind.WHITEBOARD -> "PAPAN TULIS"
@@ -978,57 +1007,56 @@ private fun OfficeSidePanel(
             .clip(RoundedCornerShape(14.dp))
             .background(NexusColors.Surface.copy(alpha = 0.94f))
             .border(1.dp, NexusColors.Border, RoundedCornerShape(14.dp))
-            .padding(10.dp),
+            .padding(10.dp)
+            .verticalScroll(rememberScrollState()),
     ) {
         NexusSectionHeader("Live Activity")
         Spacer(Modifier.height(6.dp))
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(office.events.take(30)) { e ->
-                val color = when (e.kind) {
-                    EventKind.DONE -> NexusColors.Success
-                    EventKind.FAIL -> NexusColors.Error
-                    EventKind.ASSIGN -> NexusColors.Primary
-                    EventKind.BUILD -> NexusColors.Secondary
-                    else -> NexusColors.TextSecondary
-                }
-                Row {
-                    Box(Modifier.size(6.dp).clip(CircleShape).background(color)
-                        .padding(top = 5.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Column {
-                        Text(clockFmt.format(Date(e.time)),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = NexusColors.TextSecondary)
-                        Text(if (e.agentName.isNotBlank()) "${e.agentName}: ${e.text}" else e.text,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = NexusColors.TextPrimary, maxLines = 2)
-                    }
+        office.events.take(30).forEach { e ->
+            val color = when (e.kind) {
+                EventKind.DONE -> NexusColors.Success
+                EventKind.FAIL -> NexusColors.Error
+                EventKind.ASSIGN -> NexusColors.Primary
+                EventKind.BUILD -> NexusColors.Secondary
+                else -> NexusColors.TextSecondary
+            }
+            Row {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(color)
+                    .padding(top = 5.dp))
+                Spacer(Modifier.width(6.dp))
+                Column {
+                    Text(clockFmt.format(Date(e.time)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = NexusColors.TextSecondary)
+                    Text(if (e.agentName.isNotBlank()) "${e.agentName}: ${e.text}" else e.text,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = NexusColors.TextPrimary, maxLines = 2)
                 }
             }
-            if (office.events.isEmpty()) item {
-                Text("Belum ada aktivitas.", color = NexusColors.TextSecondary,
-                    style = MaterialTheme.typography.bodySmall)
-            }
+            Spacer(Modifier.height(6.dp))
+        }
+        if (office.events.isEmpty()) {
+            Text("Belum ada aktivitas.", color = NexusColors.TextSecondary,
+                style = MaterialTheme.typography.bodySmall)
         }
         HorizontalDivider(color = NexusColors.Border, modifier = Modifier.padding(vertical = 8.dp))
         Text("COMMS", style = MaterialTheme.typography.labelSmall,
             color = NexusColors.TextSecondary)
         Spacer(Modifier.height(6.dp))
-        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(messages.take(20)) { m ->
-                Column {
-                    Text("${agentNames[m.agentId] ?: "agent"} · ${m.role} · ${clockFmt.format(Date(m.timestamp))}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = NexusColors.Secondary)
-                    Text(m.content.take(160),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NexusColors.TextSecondary, maxLines = 3)
-                }
+        messages.take(20).forEach { m ->
+            Column {
+                Text("${agentNames[m.agentId] ?: "agent"} · ${m.role} · ${clockFmt.format(Date(m.timestamp))}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = NexusColors.Secondary)
+                Text(m.content.take(160),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NexusColors.TextSecondary, maxLines = 3)
             }
-            if (messages.isEmpty()) item {
-                Text("Belum ada pesan agent.", color = NexusColors.TextSecondary,
-                    style = MaterialTheme.typography.bodySmall)
-            }
+            Spacer(Modifier.height(6.dp))
+        }
+        if (messages.isEmpty()) {
+            Text("Belum ada pesan agent.", color = NexusColors.TextSecondary,
+                style = MaterialTheme.typography.bodySmall)
         }
     }
 }
