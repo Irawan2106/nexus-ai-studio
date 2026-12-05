@@ -164,8 +164,10 @@ private fun freeModelsFor(baseUrl: String): List<String> {
             "meta-llama/llama-3.3-70b-instruct:free",
             "deepseek/deepseek-chat-v3-0324:free",
             "google/gemini-2.0-flash-exp:free")
+        // Groq retired llama-3.x for free/dev tier (Aug 2026) — gpt-oss is
+        // the current production line; 20b first (faster/cheaper)
         u.contains("groq") -> listOf(
-            "llama-3.3-70b-versatile", "openai/gpt-oss-20b", "openai/gpt-oss-120b")
+            "openai/gpt-oss-20b", "openai/gpt-oss-120b", "qwen/qwen3.8-27b")
         u.contains("generativelanguage") -> listOf(
             "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-2.5-flash")
         u.contains("x.ai") -> listOf("grok-3-mini", "grok-2-latest")
