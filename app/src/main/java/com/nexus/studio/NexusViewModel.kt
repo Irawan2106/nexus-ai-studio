@@ -309,7 +309,8 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 timeZone = TimeZone.getTimeZone("UTC")
             }
             var idleRounds = 0
-            repeat(720) {
+            var round = 0
+            while (round++ < 720) {
                 var sawActivity = false
                 // Discover runs not yet in the DB (e.g. triggered by git push).
                 try {
