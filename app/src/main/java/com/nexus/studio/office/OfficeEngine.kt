@@ -155,8 +155,8 @@ class OfficeEngine {
             Archetype.OPENCODE -> "dev"
             Archetype.DEVIN -> "eng"
             Archetype.GROQ -> "research"
-            Archetype.KILO -> "analysis"
-            Archetype.HERMES -> "assistant"
+            Archetype.KILO -> "display"
+            Archetype.HERMES -> "lounge"
             Archetype.GENERIC -> "plaza"
         }
     }

@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -69,6 +70,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
@@ -172,6 +174,8 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                 emotes = emotes,
                 apkAlert = apkAlerts.size,
                 controlsLift = if (showTasks) 120.dp else 10.dp,
+                focusAgentId = selected?.agent?.id,
+                focusRoomId = (inspect as? InspectTarget.Room)?.room?.id,
                 onAgentClick = { oa -> selected = oa },
                 onInspect = { t -> inspect = t },
                 modifier = Modifier.fillMaxSize(),
@@ -232,6 +236,8 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                     planRows = planRows,
                     emotes = emotes,
                     apkAlert = apkAlerts.size,
+                    focusAgentId = selected?.agent?.id,
+                    focusRoomId = (inspect as? InspectTarget.Room)?.room?.id,
                     onAgentClick = { oa -> selected = oa },
                     onInspect = { t -> inspect = t },
                     modifier = Modifier.fillMaxSize(),
@@ -277,6 +283,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
             onRunReady = { vm.runReadyTasks() },
             onSummon = { rid -> ovm.summon(rid) },
             onOpenRoute = { r -> inspect = null; nav.navigate(r) },
+            onCommand = { inspect = null; showCommand = true },
             onToggleMotion = { ovm.updateReducedMotion(!ovm.reducedMotion) },
             onDismiss = { inspect = null })
     }
@@ -417,8 +424,8 @@ private fun OfficeBarButton(label: String, icon: androidx.compose.ui.graphics.ve
 
 // ================= MAP =================
 
-private val MAP_W = OfficeMap.W * OfficeMap.TILE   // 768
-private val MAP_H = OfficeMap.H * OfficeMap.TILE   // 512
+private val MAP_W = OfficeMap.W * OfficeMap.TILE   // 896
+private val MAP_H = OfficeMap.H * OfficeMap.TILE   // 576
 
 @Composable
 private fun OfficeMapView(
@@ -431,6 +438,7 @@ private fun OfficeMapView(
     emotes: Map<Long, Pair<String, Long>> = emptyMap(),
     apkAlert: Int = 0,
     controlsLift: Dp = 10.dp,
+    focusAgentId: Long? = null, focusRoomId: String? = null,
     onAgentClick: (OfficeAgent) -> Unit,
     onInspect: (InspectTarget) -> Unit,
     modifier: Modifier = Modifier,
@@ -451,6 +459,29 @@ private fun OfficeMapView(
     val latestScale by rememberUpdatedState(camScale)
     val latestOffset by rememberUpdatedState(camOffset)
 
+    // focus camera on the selected agent (once per selection, not every tick)
+    androidx.compose.runtime.LaunchedEffect(focusAgentId) {
+        val id = focusAgentId ?: return@LaunchedEffect
+        val a = latestActors[id] ?: return@LaunchedEffect
+        if (viewSize.width == 0) return@LaunchedEffect
+        val fit = min(viewSize.width / MAP_W.toFloat(),
+            viewSize.height / MAP_H.toFloat())
+        val s = fit * camScale
+        camOffset = Offset(s * (MAP_W / 2f - a.x), s * (MAP_H / 2f - a.y))
+    }
+
+    // focus camera on the inspected room's center (once per selection)
+    androidx.compose.runtime.LaunchedEffect(focusRoomId) {
+        val rid = focusRoomId ?: return@LaunchedEffect
+        val r = OfficeMap.room(rid) ?: return@LaunchedEffect
+        if (viewSize.width == 0) return@LaunchedEffect
+        val fit = min(viewSize.width / MAP_W.toFloat(),
+            viewSize.height / MAP_H.toFloat())
+        val s = fit * camScale
+        val wx = r.cx + 0.5f; val wy = r.cy + 0.5f
+        camOffset = Offset(s * (MAP_W / 2f - wx), s * (MAP_H / 2f - wy))
+    }
+
     BoxWithConstraints(modifier.onSizeChanged { viewSize = it }) {
         Canvas(
             Modifier.fillMaxSize()
@@ -461,13 +492,18 @@ private fun OfficeMapView(
                     }
                 }
                 .pointerInput(Unit) {
-                    detectTapGestures { tap ->
-                        val oa = hitAgent(tap, latestView, latestScale, latestOffset,
-                            latestAgents, latestActors)
-                        if (oa != null) onAgentClick(oa)
-                        else worldTap(tap, latestView, latestScale, latestOffset)
-                            ?.let { (wx, wy) -> hitObject(wx, wy)?.let(onInspect) }
-                    }
+                    detectTapGestures(
+                        onTap = { tap ->
+                            val oa = hitAgent(tap, latestView, latestScale, latestOffset,
+                                latestAgents, latestActors)
+                            if (oa != null) onAgentClick(oa)
+                            else worldTap(tap, latestView, latestScale, latestOffset)
+                                ?.let { (wx, wy) -> hitObject(wx, wy)?.let(onInspect) }
+                        },
+                        onDoubleTap = {
+                            camScale = (camScale * 1.7f).coerceIn(0.5f, 5f)
+                        },
+                    )
                 }
         ) {
             if (viewSize.width == 0) return@Canvas
@@ -492,6 +528,18 @@ private fun OfficeMapView(
                     showLabels, tm, s, tickMs, discussions, emotes)
             }
         }
+
+        // mini-map: live overview of the whole HQ, bottom-left corner
+        Image(
+            bitmap = mapImg, contentDescription = "Peta kantor",
+            contentScale = ContentScale.FillBounds,
+            modifier = Modifier.align(Alignment.BottomStart)
+                .padding(start = 10.dp, bottom = controlsLift + 46.dp)
+                .size(width = 128.dp, height = 82.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(NexusColors.Surface.copy(alpha = 0.88f))
+                .border(1.dp, NexusColors.Border, RoundedCornerShape(8.dp)),
+        )
 
         // zoom controls
         Column(
@@ -544,12 +592,6 @@ private fun DrawScope.drawRoomLabels(tm: androidx.compose.ui.text.TextMeasurer,
             topLeft = Offset(r.cx * OfficeMap.TILE - wpx / 2f, r.innerY * OfficeMap.TILE + 2f),
             style = style)
     }
-    // open central hall has no Room — label it manually near the south edge
-    val pl = "CENTRAL HALL"
-    val pw = tm.measure(pl, style).size.width
-    drawText(tm, pl,
-        topLeft = Offset(35.5f * OfficeMap.TILE - pw / 2f, 29.6f * OfficeMap.TILE),
-        style = style)
 }
 
 /** Warm light pools over every room + corridor so nothing stays pitch dark. */
@@ -612,15 +654,15 @@ private fun planTitleOf(cmd: OfficeCommand, office: OfficeState): String {
     return "RENCANA ${key ?: ""} · $done/$total"
 }
 
-/** The plan board hangs on the task-control room's north wall — the
- *  "monitor" the user asked for: stages tick off live as tasks complete. */
+/** The plan board hangs on the command-plaza board — the "monitor" the user
+ *  asked for: stages tick off live as tasks complete. */
 private fun DrawScope.drawPlanBoard(
     tm: androidx.compose.ui.text.TextMeasurer,
     title: String, rows: List<PlanRow>, s: Float,
 ) {
-    val x0 = 26.3f * OfficeMap.TILE
-    val y0 = 12.15f * OfficeMap.TILE
-    val w = 7.4f * OfficeMap.TILE
+    val w = 7.0f * OfficeMap.TILE
+    val x0 = OfficeMap.boardPos.first * OfficeMap.TILE - w / 2f
+    val y0 = 13.02f * OfficeMap.TILE
     val shown = rows.take(6)
     val rowH = 8.5f
     val h = 11f + shown.size * rowH + 3f
@@ -1099,16 +1141,17 @@ private fun furnFlavor(k: OfficeMap.FurnKind): String = when (k) {
 
 private fun roomPurpose(id: String?): String = when (id) {
     "exec" -> "Executive Office — Gemini memimpin, merencanakan, dan mereview dari sini."
-    "assistant" -> "Assistant Office — Hermes mengoordinasikan info & membantu tim."
-    "analysis" -> "Analysis Lab — Kilo menganalisis data & evaluasi di sini."
+    "lounge" -> "Communication Lounge — Hermes mengoordinasikan info & membantu tim."
+    "display" -> "Project Display — Kilo memantau data, project, dan hasil build."
     "dev" -> "Development Studio — OpenCode menulis kode di sini."
     "eng" -> "Engineering Lab — Devin membangun, mengetes, dan memperbaiki."
     "research" -> "Research Library — Groq meneliti & mencari solusi di sini."
     "meeting" -> "Meeting Room — semua agent bisa berkumpul di sini."
-    "taskctl" -> "Task Control Center — papan tugas & monitor rencana live."
+    "plaza" -> "Command Plaza — pusat komando: papan tugas, rencana live, meja komunal."
     "break" -> "Break Room — agent merayakan task selesai di sini."
     "server" -> "Server Room — rack infra & status integrasi kantor."
-    else -> "Central Hall — area terbuka dengan meja komunal & hologram."
+    "obs" -> "Observation Station — monitor status seluruh sistem NEXUS."
+    else -> "Open floor — area bersama headquarters."
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -1119,7 +1162,8 @@ private fun InspectSheet(
     messages: List<AgentMessage>, vm: NexusViewModel, reducedMotion: Boolean,
     onOpenAgent: (OfficeAgent) -> Unit,
     onRunReady: () -> Unit, onSummon: (String) -> Unit,
-    onOpenRoute: (String) -> Unit, onToggleMotion: () -> Unit,
+    onOpenRoute: (String) -> Unit, onCommand: () -> Unit,
+    onToggleMotion: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss,
@@ -1131,7 +1175,7 @@ private fun InspectSheet(
                     messages, vm, reducedMotion, onOpenAgent, onRunReady,
                     onOpenRoute, onToggleMotion)
                 is InspectTarget.Room -> RoomSheetBody(target.room, office, actors,
-                    onOpenAgent, onSummon, onOpenRoute)
+                    onOpenAgent, onSummon, onOpenRoute, onCommand)
             }
             Spacer(Modifier.height(10.dp))
             com.nexus.studio.ui.NexusSecondaryButton("Tutup", onDismiss,
@@ -1156,16 +1200,13 @@ private fun occupantAt(
     }?.let { (id, _) -> office.agents.firstOrNull { it.agent.id == id } }
 }
 
-/** Agents whose actor tile is inside a room ("plaza" = open floor). */
+/** Agents whose actor tile is inside a zone (zoneGrid-accurate). */
 private fun occupantsOf(
     roomId: String, office: OfficeState, actors: Map<Long, ActorState>,
 ): List<OfficeAgent> {
-    val r = if (roomId == "plaza") null else OfficeMap.room(roomId)
     return office.agents.filter { oa ->
         val a = actors[oa.agent.id] ?: return@filter false
-        val tx = a.x.toInt(); val ty = a.y.toInt()
-        if (r != null) tx in r.x until r.x + r.w && ty in r.y until r.y + r.h
-        else OfficeMap.isPlaza(tx, ty)
+        OfficeMap.roomIdAt(a.x.toInt(), a.y.toInt()) == roomId
     }
 }
 
@@ -1196,7 +1237,7 @@ private fun FurnSheetBody(
     onOpenAgent: (OfficeAgent) -> Unit, onRunReady: () -> Unit,
     onOpenRoute: (String) -> Unit, onToggleMotion: () -> Unit,
 ) {
-    val roomName = OfficeMap.room(f.room)?.name ?: "CENTRAL HALL"
+    val roomName = OfficeMap.room(f.room)?.name ?: "OPEN FLOOR"
     Text(furnKindLabel(f.kind), color = NexusColors.Primary,
         fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
     Text(roomName, style = MaterialTheme.typography.bodySmall,
@@ -1459,9 +1500,9 @@ private fun ApksPanel(office: OfficeState, vm: NexusViewModel) {
 private fun RoomSheetBody(
     room: OfficeMap.Room?, office: OfficeState, actors: Map<Long, ActorState>,
     onOpenAgent: (OfficeAgent) -> Unit, onSummon: (String) -> Unit,
-    onOpenRoute: (String) -> Unit,
+    onOpenRoute: (String) -> Unit, onCommand: () -> Unit,
 ) {
-    val name = room?.name ?: "CENTRAL HALL"
+    val name = room?.name ?: "OPEN FLOOR"
     Text(name, color = NexusColors.Primary,
         fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
     Spacer(Modifier.height(6.dp))
@@ -1470,12 +1511,7 @@ private fun RoomSheetBody(
     Spacer(Modifier.height(10.dp))
     val occupants = office.agents.filter { oa ->
         val a = actors[oa.agent.id] ?: return@filter false
-        val tx = a.x.toInt(); val ty = a.y.toInt()
-        if (room != null) {
-            tx in room.x until room.x + room.w && ty in room.y until room.y + room.h
-        } else {
-            OfficeMap.isPlaza(tx, ty)
-        }
+        OfficeMap.roomIdAt(a.x.toInt(), a.y.toInt()) == room?.id
     }
     Text("PENGHUNI · ${occupants.size}", style = MaterialTheme.typography.labelSmall,
         color = NexusColors.TextSecondary)
@@ -1508,9 +1544,33 @@ private fun RoomSheetBody(
 
     // room shortcuts — every button opens a real NEXUS surface
     when (room?.id) {
-        "taskctl" -> {
+        "plaza" -> {
             Spacer(Modifier.height(10.dp))
-            com.nexus.studio.ui.NexusPrimaryButton("Buka Task Board",
+            com.nexus.studio.ui.NexusPrimaryButton("Buka Command Center",
+                onCommand, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            com.nexus.studio.ui.NexusSecondaryButton("Buka Task Board",
+                { onOpenRoute("tasks") }, modifier = Modifier.fillMaxWidth())
+        }
+        "obs" -> {
+            Spacer(Modifier.height(10.dp))
+            com.nexus.studio.ui.NexusPrimaryButton("Buka Observer",
+                { onOpenRoute("observer") }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            com.nexus.studio.ui.NexusSecondaryButton("Buka Console",
+                { onOpenRoute("console") }, modifier = Modifier.fillMaxWidth())
+        }
+        "display" -> {
+            Spacer(Modifier.height(10.dp))
+            com.nexus.studio.ui.NexusPrimaryButton("Buka Projects",
+                { onOpenRoute("projects") }, modifier = Modifier.fillMaxWidth())
+        }
+        "meeting" -> {
+            Spacer(Modifier.height(10.dp))
+            com.nexus.studio.ui.NexusSecondaryButton("Buka Agents",
+                { onOpenRoute("agents") }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            com.nexus.studio.ui.NexusSecondaryButton("Lihat Task Board",
                 { onOpenRoute("tasks") }, modifier = Modifier.fillMaxWidth())
         }
         "server" -> {
@@ -1520,11 +1580,6 @@ private fun RoomSheetBody(
             Spacer(Modifier.height(6.dp))
             com.nexus.studio.ui.NexusSecondaryButton("Buka Console",
                 { onOpenRoute("console") }, modifier = Modifier.fillMaxWidth())
-        }
-        "meeting" -> {
-            Spacer(Modifier.height(10.dp))
-            com.nexus.studio.ui.NexusSecondaryButton("Lihat Task Board",
-                { onOpenRoute("tasks") }, modifier = Modifier.fillMaxWidth())
         }
         else -> {
             Spacer(Modifier.height(10.dp))

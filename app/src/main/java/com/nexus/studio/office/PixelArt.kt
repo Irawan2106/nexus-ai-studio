@@ -68,7 +68,7 @@ object OfficeArt {
     }
 
     fun floorTile(room: OfficeMap.Room?, x: Int, y: Int): ImageBitmap {
-        val plaza = room == null && OfficeMap.isPlaza(x, y)
+        val plaza = room?.id == "plaza" || (room == null && OfficeMap.isPlaza(x, y))
         val key = if (plaza) "plaza" else room?.id ?: "cor"
         val base = room?.floor ?: if (plaza) PLAZA_FLOOR else CORRIDOR
         val alt = room?.floorAlt ?: if (plaza) PLAZA_ALT else CORRIDOR_ALT
@@ -104,12 +104,12 @@ object OfficeArt {
                     }
                     if (x % 8 == 4 && y % 8 == 4) px.set(7, 7, blend(base, accent, 0.35f))
                 }
-                "dev", "eng", "analysis", "server", "taskctl" -> {   // tech rooms: circuit traces + nodes
+                "dev", "eng", "server", "obs", "display" -> {   // tech zones: circuit traces + nodes
                     if (x % 8 == 0 && y % 4 == 2) px.hline(0, 2, 16, blend(base, accent, 0.22f))
                     if (y % 8 == 0 && x % 4 == 2) px.vline(2, 0, 16, blend(base, accent, 0.22f))
                     if (x % 8 == 0 && y % 8 == 0) px.rect(7, 7, 2, 2, blend(base, accent, 0.4f))
                 }
-                "research", "meeting", "assistant" -> {   // analysis rooms: dot grid
+                "research", "meeting", "lounge" -> {   // analysis zones: dot grid
                     if (x % 4 == 2 && y % 4 == 2) px.set(2, 2, blend(base, accent, 0.3f))
                 }
                 "break" -> {   // warm lounge: plank seams
