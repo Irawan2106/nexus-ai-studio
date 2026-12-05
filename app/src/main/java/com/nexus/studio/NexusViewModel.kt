@@ -522,8 +522,21 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
             if (running >= maxParallel) break
             if (t.status == "running") { running++; continue }
             // unassigned tasks wait for self-assign / manual assignment —
-            // never let a dispatcher steal them mid-planning
-            if (t.agentId == 0L) continue
+            // never let a dispatcher steal them mid-planning. Stale ones
+            // (>10 min, e.g. planning crashed) get auto-assigned so they
+            // can't strand forever.
+            if (t.agentId == 0L) {
+                if (System.currentTimeMillis() - t.createdAt < 10 * 60_000) continue
+                val fallback = agents.firstOrNull {
+                    it.id !in busyAgents && it.status != "working"
+                } ?: continue
+                db.tasks().updateTask(t.id, t.status, fallback.id, t.progress,
+                    t.result, t.startedAt, t.completedAt)
+                launchTask(t.id, fallback.id)
+                busyAgents += fallback.id
+                running++
+                continue
+            }
             if (!depsDone(t)) { db.tasks().updateProgress(t.id, "waiting", t.progress); continue }
             val agent = agents.firstOrNull {
                 it.id == t.agentId && it.id !in busyAgents && it.status != "working"
@@ -968,9 +981,12 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
                 newIds += id
                 plannedRoles += role
             }
+            // dependency wiring must never take down self-assign/dispatch
+            try {
             // second pass: wire dependsOn indices -> task ids
             for (i in 0 until arr.size()) {
-                val deps = arr.get(i).asJsonObject.getAsJsonArray("dependsOn") ?: continue
+                val deps = arr.get(i).asJsonObject.get("dependsOn")
+                    ?.takeIf { it.isJsonArray }?.asJsonArray ?: continue
                 val depIds = deps.mapNotNull { el ->
                     el.takeIf { it.isJsonPrimitive }?.asInt?.takeIf { it in newIds.indices }
                         ?.let { newIds[it] }
@@ -986,6 +1002,9 @@ ${project?.let { "Project: ${it.name} (package ${it.packageName}, ${it.language}
                         .filter { it.isNotBlank() } + contractId.toString()).distinct().joinToString(",")
                     db.tasks().setDependsOn(id, deps)
                 }
+            }
+            } catch (e: Exception) {
+                say("Auto-plan wiring sebagian gagal: ${e.message?.take(50)}")
             }
             if (selfAssign && newIds.isNotEmpty()) {
                 try {
