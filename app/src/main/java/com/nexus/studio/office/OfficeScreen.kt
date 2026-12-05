@@ -345,6 +345,12 @@ private fun DrawScope.drawRoomLabels(tm: androidx.compose.ui.text.TextMeasurer,
             topLeft = Offset(r.cx * OfficeMap.TILE - wpx / 2f, r.innerY * OfficeMap.TILE + 2f),
             style = style)
     }
+    // open plaza has no Room — label it manually near the south edge
+    val pl = "TASK PLAZA"
+    val pw = tm.measure(pl, style).size.width
+    drawText(tm, pl,
+        topLeft = Offset(31.5f * OfficeMap.TILE - pw / 2f, 29.6f * OfficeMap.TILE),
+        style = style)
 }
 
 private fun DrawScope.drawConnectors(
@@ -389,6 +395,9 @@ private fun DrawScope.drawAgents(
         val left = (a.x * OfficeMap.TILE - 8).toInt()
         val top = (a.y * OfficeMap.TILE + 8 - 22).toInt()
         val alpha = if (oa.status == OfficeStatus.OFFLINE) 0.4f else 1f
+        // soft contact shadow grounds the sprite on the floor
+        drawOval(color = Color.Black.copy(alpha = 0.35f * alpha),
+            topLeft = Offset(left + 1f, top + 19f), size = Size(14f, 4f))
         drawImage(sprite, dstOffset = IntOffset(left, top),
             dstSize = IntSize(16, 22), alpha = alpha,
             filterQuality = FilterQuality.None)

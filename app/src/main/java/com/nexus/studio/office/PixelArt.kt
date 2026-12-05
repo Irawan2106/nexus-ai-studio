@@ -81,6 +81,34 @@ object OfficeArt {
             if (hash(x, y, 99) % 5 == 0) {
                 px.set(hash(x, y, 7) % 16, hash(x, y, 8) % 16, blend(base, accent, 0.28f))
             }
+            // per-room floor motif — keeps rooms visually distinct
+            when (room?.id) {
+                "exec" -> {   // executive: diamond inlay
+                    if ((x + y) % 4 == 0) {
+                        px.set(0, 0, blend(base, accent, 0.3f)); px.set(15, 0, blend(base, accent, 0.3f))
+                        px.set(0, 15, blend(base, accent, 0.3f)); px.set(15, 15, blend(base, accent, 0.3f))
+                    }
+                    if (x % 8 == 4 && y % 8 == 4) px.set(7, 7, blend(base, accent, 0.35f))
+                }
+                "dev", "lab" -> {   // tech rooms: circuit traces + nodes
+                    if (x % 8 == 0 && y % 4 == 2) px.hline(0, 2, 16, blend(base, accent, 0.22f))
+                    if (y % 8 == 0 && x % 4 == 2) px.vline(2, 0, 16, blend(base, accent, 0.22f))
+                    if (x % 8 == 0 && y % 8 == 0) px.rect(7, 7, 2, 2, blend(base, accent, 0.4f))
+                }
+                "research", "meeting" -> {   // analysis rooms: dot grid
+                    if (x % 4 == 2 && y % 4 == 2) px.set(2, 2, blend(base, accent, 0.3f))
+                }
+                "break" -> {   // warm lounge: plank seams
+                    if (y % 8 == 7) px.hline(0, 7, 16, blend(base, 0xFF000000.toInt(), 0.3f))
+                }
+                "bullpen" -> {   // open floor: faint tile grid
+                    if (x % 8 == 0 || y % 8 == 0) {
+                        val c = blend(base, 0xFF000000.toInt(), 0.25f)
+                        if (x % 8 == 0) px.vline(0, 0, 16, c)
+                        if (y % 8 == 0) px.hline(0, 0, 16, c)
+                    }
+                }
+            }
         }
     }
 
@@ -88,8 +116,13 @@ object OfficeArt {
         px.rect(0, 0, 16, 16, WALL_BASE)
         px.hline(0, 0, 16, WALL_TOP)
         px.hline(0, 1, 16, blend(WALL_TOP, WALL_BASE, 0.5f))
-        px.hline(0, 15, 16, WALL_DARK)
-        px.vline(7, 2, 13, blend(WALL_BASE, WALL_DARK, 0.6f))
+        // wainscot band + baseboard
+        px.rect(0, 11, 16, 4, WALL_DARK)
+        px.hline(0, 11, 16, blend(WALL_DARK, WALL_TOP, 0.4f))
+        px.hline(0, 15, 16, blend(WALL_DARK, 0xFF000000.toInt(), 0.4f))
+        // panel seams
+        px.vline(5, 2, 9, blend(WALL_BASE, WALL_DARK, 0.5f))
+        px.vline(10, 2, 9, blend(WALL_BASE, WALL_DARK, 0.5f))
         px.set(3, 8, blend(WALL_TOP, 0xFF000000.toInt(), 0.3f))
         px.set(11, 8, blend(WALL_TOP, 0xFF000000.toInt(), 0.3f))
     }
@@ -303,6 +336,7 @@ object OfficeArt {
     private data class Pal(
         val suit: Int, val suitD: Int, val accent: Int, val visor: Int,
         val hair: Int, val skin: Int, val pants: Int, val shoe: Int,
+        val trim: Int,
     )
 
     private fun pal(arch: Archetype): Pal = when (arch) {
@@ -310,85 +344,125 @@ object OfficeArt {
             suit = 0xFFE9EEF6.toInt(), suitD = 0xFFB9C4D6.toInt(),
             accent = 0xFF22D3EE.toInt(), visor = 0xFF7DEBFF.toInt(),
             hair = 0xFFC7D2E4.toInt(), skin = 0xFFD9E2EE.toInt(),
-            pants = 0xFF8FA0BC.toInt(), shoe = 0xFF39424F.toInt())
+            pants = 0xFF8FA0BC.toInt(), shoe = 0xFF39424F.toInt(),
+            trim = 0xFFDCE6F2.toInt())
         Archetype.OPENCODE -> Pal(
             suit = 0xFF1B2230.toInt(), suitD = 0xFF111826.toInt(),
             accent = 0xFF22D3EE.toInt(), visor = 0xFF22D3EE.toInt(),
             hair = 0xFF0E1219.toInt(), skin = 0xFF2A3345.toInt(),
-            pants = 0xFF161D2A.toInt(), shoe = 0xFF0B0F18.toInt())
+            pants = 0xFF161D2A.toInt(), shoe = 0xFF0B0F18.toInt(),
+            trim = 0xFF0A0E16.toInt())
         Archetype.DEVIN -> Pal(
             suit = 0xFF171A22.toInt(), suitD = 0xFF10131B.toInt(),
             accent = 0xFFA78BFA.toInt(), visor = 0xFFC4B5FD.toInt(),
             hair = 0xFF0C0E14.toInt(), skin = 0xFF232A3D.toInt(),
-            pants = 0xFF141821.toInt(), shoe = 0xFF0A0D15.toInt())
+            pants = 0xFF141821.toInt(), shoe = 0xFF0A0D15.toInt(),
+            trim = 0xFF0B0E17.toInt())
         Archetype.GROK -> Pal(
             suit = 0xFF1D212B.toInt(), suitD = 0xFF141824.toInt(),
             accent = 0xFFE2E8F0.toInt(), visor = 0xFFF1F5F9.toInt(),
             hair = 0xFF0B0D13.toInt(), skin = 0xFF262E40.toInt(),
-            pants = 0xFF151926.toInt(), shoe = 0xFF090C14.toInt())
+            pants = 0xFF151926.toInt(), shoe = 0xFF090C14.toInt(),
+            trim = 0xFF10141F.toInt())
         Archetype.GENERIC -> Pal(
             suit = 0xFF2B3345.toInt(), suitD = 0xFF1E2635.toInt(),
             accent = 0xFF22D3EE.toInt(), visor = 0xFF67E8F9.toInt(),
             hair = 0xFF3A4356.toInt(), skin = 0xFF3B465E.toInt(),
-            pants = 0xFF232B3C.toInt(), shoe = 0xFF141926.toInt())
+            pants = 0xFF232B3C.toInt(), shoe = 0xFF141926.toInt(),
+            trim = 0xFF1A2233.toInt())
     }
 
+    /**
+     * 16x22 chibi android, front view. Head x3-12 (hair cap + visor face),
+     * slim torso x4-11, arms hugging the body, legs x4-6 / x9-11.
+     */
     private fun drawAgent(px: Px, arch: Archetype, pose: Pose) {
         val p = pal(arch)
         var headDy = 0
-        var legL = 0; var legR = 0       // x offsets for legs
-        var legDy = 0                    // vertical squash when sitting
+        var bob = 0
+        var legL = 0; var legR = 0
         var armL = ArmMode.DOWN; var armR = ArmMode.DOWN
+        var crouch = false
         when (pose) {
-            Pose.IDLE_A -> { legDy = 0 }
-            Pose.IDLE_B -> { legDy = -1; headDy = -1 }
+            Pose.IDLE_B -> { headDy = -1; bob = -1 }
             Pose.WALK_A -> { legL = -1; legR = 1; armL = ArmMode.FWD; armR = ArmMode.DOWN }
             Pose.WALK_B -> { legL = 1; legR = -1; armL = ArmMode.DOWN; armR = ArmMode.FWD }
             Pose.TYPE_A -> { armL = ArmMode.FWD; armR = ArmMode.FWD }
-            Pose.TYPE_B -> { armL = ArmMode.FWD2; armR = ArmMode.FWD2 }
-            Pose.THINK -> { armR = ArmMode.CHIN }
+            Pose.TYPE_B -> { armL = ArmMode.FWD2; armR = ArmMode.FWD2; headDy = 1 }
+            Pose.THINK -> { armR = ArmMode.CHIN; headDy = -1 }
             Pose.TALK -> { armR = ArmMode.UP }
             Pose.CELEBRATE -> { armL = ArmMode.UP; armR = ArmMode.UP; headDy = -1 }
-            Pose.FAIL -> { headDy = 1; armL = ArmMode.SLUMP; armR = ArmMode.SLUMP }
-            Pose.SIT_A, Pose.SIT_B -> { legDy = 4; armL = ArmMode.FWD; armR = ArmMode.FWD }
-            Pose.STAND -> {}
+            Pose.FAIL -> { headDy = 2; armL = ArmMode.SLUMP; armR = ArmMode.SLUMP }
+            Pose.SIT_A, Pose.SIT_B -> { crouch = true; armL = ArmMode.FWD; armR = ArmMode.FWD }
+            Pose.STAND, Pose.IDLE_A -> {}
         }
-        val oy = 0
-        val sitting = pose == Pose.SIT_A || pose == Pose.SIT_B
+        val hy = headDy + bob
 
-        // legs (y17..21 base); sitting folds them into a horizontal bench
-        if (sitting) {
-            px.rect(3, 18, 10, 2, p.pants)
-            px.hline(3, 20, 3, p.shoe); px.hline(10, 20, 3, p.shoe)
+        // ---- head: x3-12, hair cap y0-2, face y3-7, jaw y8, neck y9 ----
+        px.rect(3, hy, 10, 3, p.hair)
+        px.rect(4, hy + 3, 8, 5, p.skin)
+        px.rect(4, hy + 4, 8, 2, p.visor)
+        px.set(5, hy + 5, 0xFFFFFFFF.toInt())
+        px.set(10, hy + 5, 0xFFFFFFFF.toInt())
+        px.rect(4, hy + 8, 8, 1, p.hair)
+        px.rect(7, hy + 9, 2, 1, p.skin)
+
+        // ---- torso: x4-11, y10-15 ----
+        val ty = 10 + bob
+        px.rect(4, ty, 8, 6, p.suit)
+        px.hline(4, ty, 8, p.suitD)                  // collar shadow
+        px.hline(5, ty + 3, 6, p.accent)              // chest light
+        px.set(7, ty + 4, p.accent)
+        px.hline(4, ty + 5, 8, p.pants)               // belt
+
+        // ---- arms: columns x2-3 / x12-13 ----
+        drawArm(px, p, 2, 11 + bob, armL)
+        drawArm(px, p, 12, 11 + bob, armR)
+
+        // ---- legs ----
+        if (crouch) {
+            // seated: thighs forward, shins down, shoes on floor
+            px.rect(4, 16, 8, 2, p.pants)
+            px.rect(4, 18, 3, 3, p.pants); px.rect(9, 18, 3, 3, p.pants)
+            px.hline(4, 21, 3, p.shoe); px.hline(9, 21, 3, p.shoe)
         } else {
-            val legY = 16 + legDy + oy
-            px.rect(3 + legL, legY, 3, 21 - legY, p.pants)
-            px.rect(10 + legR, legY, 3, 21 - legY, p.pants)
-            px.hline(3 + legL, 21 + oy, 3, p.shoe)
-            px.hline(10 + legR, 21 + oy, 3, p.shoe)
+            val ly = 16 + bob
+            px.rect(4 + legL, ly, 3, 5, p.pants)
+            px.rect(9 + legR, ly, 3, 5, p.pants)
+            px.hline(4 + legL, 21, 3, p.shoe)
+            px.hline(9 + legR, 21, 3, p.shoe)
         }
-        // torso
-        px.rect(3, 9 + oy, 10, 7, p.suit)
-        px.rect(3, 9 + oy, 10, 1, p.suitD)
-        px.hline(5, 12 + oy, 6, p.accent)              // chest light
-        px.set(7, 13 + oy, p.accent)
-        // arms
-        drawArm(px, p, 1, 9 + oy, armL)
-        drawArm(px, p, 13, 9 + oy, armR)
-        // head
-        val hy = 1 + headDy + oy
-        px.rect(3, hy, 10, 8, p.hair)
-        px.rect(4, hy + 2, 8, 5, p.skin)               // face plate
-        px.rect(4, hy + 3, 8, 2, p.visor)               // visor band
-        px.set(5, hy + 4, 0xFFFFFFFF.toInt())
-        px.set(10, hy + 4, 0xFFFFFFFF.toInt())
-        // archetype headgear details
+
+        // ---- archetype gear ----
         when (arch) {
-            Archetype.GEMINI -> { px.hline(3, hy, 10, p.accent); px.set(7, hy - 1, p.accent) }
-            Archetype.OPENCODE -> { px.vline(12, hy + 1, 4, p.accent); px.set(2, hy + 2, p.accent) }
-            Archetype.DEVIN -> { px.hline(4, hy + 1, 8, p.accent); px.set(3, hy + 6, p.accent) }
-            Archetype.GROK -> { px.hline(5, hy, 6, p.accent) }
-            Archetype.GENERIC -> { px.hline(4, hy + 1, 8, p.suitD) }
+            Archetype.GEMINI -> {
+                px.set(7, hy, p.accent); px.set(8, hy, p.accent)  // crest nub
+                px.hline(3, hy + 1, 10, p.trim)                   // silver headband
+                px.hline(5, ty + 1, 6, p.trim)                    // tie
+                px.set(7, ty + 2, p.accent)
+            }
+            Archetype.OPENCODE -> {
+                px.hline(3, hy + 1, 10, p.accent)                 // headphone band
+                px.vline(2, hy + 2, 4, p.accent); px.vline(13, hy + 2, 4, p.accent)
+                px.hline(4, ty + 4, 8, p.trim)                    // hoodie pocket
+                px.set(6, ty + 4, p.accent); px.set(9, ty + 4, p.accent)
+            }
+            Archetype.DEVIN -> {
+                px.hline(3, hy + 2, 10, p.accent)                 // goggles strap
+                px.set(3, hy + 4, p.accent); px.set(12, hy + 4, p.accent)
+                px.set(5, ty + 1, p.accent); px.set(10, ty + 2, p.accent)
+                px.set(6, ty + 3, p.accent); px.set(9, ty + 4, p.accent)  // circuits
+                px.hline(4, ty + 5, 8, p.trim)                    // tool belt
+                px.set(5, ty + 5, p.accent); px.set(10, ty + 5, p.accent)
+            }
+            Archetype.GROK -> {
+                px.set(3, hy, p.hair); px.set(12, hy, p.hair)    // swept hair
+                px.hline(4, hy + 8, 8, p.trim)                    // jaw trim
+                px.set(7, ty, p.accent); px.set(8, ty, p.accent)  // collar gem
+            }
+            Archetype.GENERIC -> {
+                px.hline(4, hy + 1, 8, p.trim)
+            }
         }
     }
 
