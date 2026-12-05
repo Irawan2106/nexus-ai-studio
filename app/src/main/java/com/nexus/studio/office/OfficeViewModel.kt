@@ -102,6 +102,20 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
         prefs.edit().putLong("manager", id).apply(); managerId = id
     }
 
+    // ---- APK-ready notifications (persisted so popups don't repeat) ----
+    private val apkSeen = HashSet(
+        prefs.getStringSet("apk_seen", emptySet()).orEmpty().mapNotNull {
+            it.toLongOrNull() })
+
+    fun isApkNotified(buildId: Long) = buildId in apkSeen
+
+    fun markApkNotified(ids: Collection<Long>) {
+        if (ids.isEmpty()) return
+        apkSeen.addAll(ids)
+        prefs.edit().putStringSet("apk_seen",
+            apkSeen.map { it.toString() }.toSet()).apply()
+    }
+
     private fun persist(key: String, v: Boolean, apply: () -> Unit) {
         prefs.edit().putBoolean(key, v).apply(); apply()
     }
@@ -199,6 +213,7 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
             while (isActive) {
                 delay(if (perfMode) 200 else 120)
                 tickActors()
+                maybeChatter(System.currentTimeMillis())
                 // periodically re-reduce so transient COMPLETED/FAILED decay to IDLE
                 if (++tick % 10 == 0) lastInputs?.let { q ->
                     publishOffice(engine.reduce(q.agents, q.tasks, q.builds, q.projects,
@@ -638,6 +653,53 @@ $discussion"""
             if (toneGen == null) toneGen = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 60)
             toneGen?.startTone(ToneGenerator.TONE_PROP_ACK, 120)
         } catch (_: Exception) { }
+    }
+
+    // ================= AMBIENT CHATTER =================
+    // When the office is quiet, idle agents occasionally mutter what they're
+    // doing — keeps the feed and speech bubbles alive without faking work.
+
+    private var nextChatterAt = System.currentTimeMillis() + 25_000L
+
+    private fun maybeChatter(now: Long) {
+        if (now < nextChatterAt) return
+        nextChatterAt = now + Random.nextLong(35_000, 80_000)
+        val st = _office.value
+        if (meeting) return
+        val newest = st.events.firstOrNull()?.time ?: 0L
+        if (now - newest < 60_000) return      // real events are fresher — stay quiet
+        val idle = st.agents.filter {
+            it.status == OfficeStatus.IDLE && it.agent.enabled &&
+                it.agent.id !in _unreachable.value
+        }
+        if (idle.size < 2) return
+        val oa = idle[Random.nextInt(idle.size)]
+        postOfficeEvent(OfficeEvent(now, oa.agent.id, oa.agent.name,
+            EventKind.MSG, chatterLine(oa.archetype)))
+    }
+
+    private fun chatterLine(arch: Archetype): String = when (arch) {
+        Archetype.GEMINI -> listOf(
+            "review prioritas sprint", "cek anomaly di data",
+            "rapikan backlog", "istirahat minum kopi").random()
+        Archetype.OPENCODE -> listOf(
+            "refactor modul lama", "baca issue baru",
+            "coba prompt baru", "kompilasi ulang").random()
+        Archetype.DEVIN -> listOf(
+            "review PR teman", "merge branch stabil",
+            "tambah test coverage", "cek CI runner").random()
+        Archetype.GROK -> listOf(
+            "riset tren AI", "baca paper baru",
+            "cek benchmark", "scroll timeline").random()
+        Archetype.KILO -> listOf(
+            "ukur latency gateway", "prune cache model",
+            "batch kecil dulu", "cek sisa kuota").random()
+        Archetype.HERMES -> listOf(
+            "proses antrean pesan", "cek cron job",
+            "ringkas log error", "sinkron memori").random()
+        Archetype.GENERIC -> listOf(
+            "baca dokumentasi", "istirahat sebentar",
+            "cek notifikasi", "rapikan meja").random()
     }
 
     // ================= MOVEMENT =================

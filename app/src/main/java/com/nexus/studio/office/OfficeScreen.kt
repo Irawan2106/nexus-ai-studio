@@ -118,6 +118,22 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     val busy by vm.busy.collectAsState()
     val commands by ovm.commands.collectAsState()
     val emotes by ovm.emotes.collectAsState()
+    // APK-ready alerts: newest successful build per project that hasn't been
+    // downloaded to the device yet (last 48 h only, so old builds don't nag)
+    val apkAlerts = office.projects.mapNotNull { p ->
+        office.builds
+            .filter { it.projectId == p.id && it.conclusion == "success" }
+            .maxByOrNull { it.runNumber }
+            ?.takeIf {
+                it.apkFileName.isBlank() &&
+                    System.currentTimeMillis() - it.updatedAt < 48 * 3_600_000L
+            }?.let { p to it }
+    }
+    val unnotifiedApk = apkAlerts.filter { !ovm.isApkNotified(it.second.id) }
+    var apkPopup by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(unnotifiedApk.map { it.second.id }) {
+        if (unnotifiedApk.isNotEmpty()) apkPopup = true
+    }
     val isLandscape = LocalConfiguration.current.orientation ==
         Configuration.ORIENTATION_LANDSCAPE
 
@@ -153,6 +169,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                 planTitle = executing?.let { planTitleOf(it, office) },
                 planRows = planRows,
                 emotes = emotes,
+                apkAlert = apkAlerts.size,
                 controlsLift = if (showTasks) 120.dp else 10.dp,
                 onAgentClick = { oa -> selected = oa },
                 onInspect = { t -> inspect = t },
@@ -210,6 +227,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                     planTitle = executing?.let { planTitleOf(it, office) },
                     planRows = planRows,
                     emotes = emotes,
+                    apkAlert = apkAlerts.size,
                     onAgentClick = { oa -> selected = oa },
                     onInspect = { t -> inspect = t },
                     modifier = Modifier.fillMaxSize(),
@@ -290,6 +308,45 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     proposal?.let { cmd ->
         PlanOptionsDialog(cmd, ovm) { ovm.choosePlan(cmd.id, it) }
     }
+
+    // ---- APK ready popup: once per build, balloon stays until downloaded ----
+    if (apkPopup && unnotifiedApk.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = {
+                apkPopup = false
+                ovm.markApkNotified(unnotifiedApk.map { it.second.id })
+            },
+            title = { Text("APK SIAP DIDOWNLOAD") },
+            text = {
+                Column {
+                    Text("Build terbaru sukses — APK menunggu di monitor CEO:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = NexusColors.TextPrimary)
+                    Spacer(Modifier.height(8.dp))
+                    unnotifiedApk.forEach { (p, b) ->
+                        Text("• ${p.name} — run #${b.runNumber}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = NexusColors.TextSecondary)
+                    }
+                }
+            },
+            confirmButton = {
+                com.nexus.studio.ui.NexusPrimaryButton("Buka Monitor CEO", {
+                    apkPopup = false
+                    ovm.markApkNotified(unnotifiedApk.map { it.second.id })
+                    OfficeMap.furniture.firstOrNull {
+                        it.kind == OfficeMap.FurnKind.SCREEN && it.room == "exec"
+                    }?.let { inspect = InspectTarget.Furniture(it) }
+                })
+            },
+            dismissButton = {
+                com.nexus.studio.ui.NexusSecondaryButton("Nanti", {
+                    apkPopup = false
+                    ovm.markApkNotified(unnotifiedApk.map { it.second.id })
+                })
+            },
+        )
+    }
 }
 
 // ================= TOP BAR =================
@@ -361,6 +418,7 @@ private fun OfficeMapView(
     tickMs: Int = 120, discussions: Map<Long, String> = emptyMap(),
     planTitle: String? = null, planRows: List<PlanRow> = emptyList(),
     emotes: Map<Long, Pair<String, Long>> = emptyMap(),
+    apkAlert: Int = 0,
     controlsLift: Dp = 10.dp,
     onAgentClick: (OfficeAgent) -> Unit,
     onInspect: (InspectTarget) -> Unit,
@@ -417,6 +475,7 @@ private fun OfficeMapView(
                 drawRoomLabels(tm, s)
                 if (planTitle != null && planRows.isNotEmpty())
                     drawPlanBoard(tm, planTitle, planRows, s)
+                if (apkAlert > 0) drawApkAlert(tm, nowMs, s, apkAlert)
                 drawConnectors(office.events, actors, nowMs, s)
                 drawAgents(office.agents, actors, office.events, nowMs, reducedMotion,
                     showLabels, tm, s, tickMs, discussions, emotes)
@@ -585,6 +644,35 @@ private fun DrawScope.drawPlanBoard(
             style = TextStyle(color = NexusColors.TextSecondary,
                 fontSize = (5.6f / s).sp))
     }
+}
+
+/** Pulsing "APK ready" balloon floating over the CEO monitor in exec room. */
+private fun DrawScope.drawApkAlert(
+    tm: androidx.compose.ui.text.TextMeasurer, now: Long, s: Float, count: Int,
+) {
+    val mon = OfficeMap.furniture.firstOrNull {
+        it.kind == OfficeMap.FurnKind.SCREEN && it.room == "exec" } ?: return
+    val cx = (mon.x + mon.w / 2f) * OfficeMap.TILE
+    val cy = mon.y * OfficeMap.TILE - 10f
+    val pulse = 1f + 0.14f * kotlin.math.sin(now / 280.0).toFloat()
+    val r = 10f * pulse
+    drawCircle(NexusColors.Primary.copy(alpha = 0.22f), radius = r * 1.9f,
+        center = Offset(cx, cy))
+    // pointer triangle toward the monitor
+    val tri = androidx.compose.ui.graphics.Path().apply {
+        moveTo(cx - 3.5f, cy + r * 0.8f)
+        lineTo(cx + 3.5f, cy + r * 0.8f)
+        lineTo(cx, cy + r * 0.8f + 6f)
+        close()
+    }
+    drawPath(tri, NexusColors.Primary)
+    drawCircle(NexusColors.Primary, radius = r, center = Offset(cx, cy))
+    drawCircle(NexusColors.Surface, radius = r * 0.62f, center = Offset(cx, cy))
+    val label = if (count > 1) "$count" else "APK"
+    val style = TextStyle(color = NexusColors.Primary, fontSize = (7f / s).sp,
+        fontWeight = FontWeight.Bold)
+    val tw = tm.measure(label, style).size.width
+    drawText(tm, label, topLeft = Offset(cx - tw / 2f, cy - 4f), style = style)
 }
 
 private fun DrawScope.drawConnectors(
