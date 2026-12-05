@@ -4,11 +4,11 @@ package com.nexus.studio.office
  * Static office layout: organic tile map, zones, walls, doors, furniture
  * and desk slots. All coordinates are in TILES (16px each in world space).
  *
- * Office 4.0 — multi-blob campus (64x44): separate building clusters
- * (exec/dev/research north, lounge/meeting west, engineering east,
- * break/server/obs south) linked by covered walks, around a dominant
- * CENTRAL ATRIUM and a large outdoor GARDEN COURT with courtyards,
- * paths and landmarks. Not a room grid — an asymmetric RPG headquarters.
+ * Office 4.2 — portrait 9:16 campus (40x72): three zone columns —
+ * top offices (exec/dev/research), mid band (lounge / CENTRAL ATRIUM /
+ * engineering), lower band (meeting/break/server) around covered walks,
+ * a PROJECT DISPLAY gallery, and a large GARDEN COURT with an
+ * observation post. Sized to fit a portrait phone without panning.
  *
  * Legend: '#'=wall ' '=void '.'=plaza/walk floor 'D'=door
  *   E=exec V=dev G=eng R=research M=meeting A=lounge
@@ -23,8 +23,8 @@ package com.nexus.studio.office
 object OfficeMap {
 
     const val TILE = 16
-    const val W = 64
-    const val H = 44
+    const val W = 40
+    const val H = 72
     const val VOID = 0
     const val FLOOR = 1
     const val WALL = 2
@@ -46,29 +46,29 @@ object OfficeMap {
 
     /** Zone bounds (bounding boxes — real shapes come from the ASCII map). */
     val rooms = listOf(
-        Room("exec", "EXECUTIVE", 2, 1, 12, 11,
+        Room("exec", "EXECUTIVE", 3, 1, 11, 11,
             floor = 0xFF241F33.toInt(), floorAlt = 0xFF2E2740.toInt(), accent = 0xFFFBBF24.toInt()),
-        Room("dev", "DEV STUDIO", 19, 1, 16, 12,
+        Room("dev", "DEV STUDIO", 15, 1, 11, 11,
             floor = 0xFF1D2B2E.toInt(), floorAlt = 0xFF26363B.toInt(), accent = 0xFFFB923C.toInt()),
-        Room("research", "RESEARCH", 38, 1, 16, 11,
+        Room("research", "RESEARCH", 27, 1, 11, 11,
             floor = 0xFF2A2233.toInt(), floorAlt = 0xFF362B42.toInt(), accent = 0xFFF0ABFC.toInt()),
-        Room("lounge", "LOUNGE", 2, 13, 12, 14,
+        Room("lounge", "LOUNGE", 3, 14, 11, 13,
             floor = 0xFF33261E.toInt(), floorAlt = 0xFF402F24.toInt(), accent = 0xFFFB923C.toInt()),
-        Room("meeting", "MEETING", 2, 28, 15, 10,
-            floor = 0xFF1E3325.toInt(), floorAlt = 0xFF27402E.toInt(), accent = 0xFF4ADE80.toInt()),
-        Room("plaza", "CENTRAL ATRIUM", 14, 13, 33, 16,
+        Room("plaza", "CENTRAL ATRIUM", 14, 13, 13, 16,
             floor = 0xFF3E3A2E.toInt(), floorAlt = 0xFF4C4738.toInt(), accent = 0xFF7DD3FC.toInt()),
-        Room("display", "PROJECT DISPLAY", 16, 27, 29, 2,
-            floor = 0xFF331B2A.toInt(), floorAlt = 0xFF41223A.toInt(), accent = 0xFFF472B6.toInt()),
-        Room("eng", "ENGINEERING", 47, 13, 16, 18,
+        Room("eng", "ENGINEERING", 27, 14, 11, 13,
             floor = 0xFF332217.toInt(), floorAlt = 0xFF422B1D.toInt(), accent = 0xFFFB923C.toInt()),
-        Room("break", "BREAK ROOM", 15, 32, 12, 9,
+        Room("meeting", "MEETING", 3, 29, 11, 12,
+            floor = 0xFF1E3325.toInt(), floorAlt = 0xFF27402E.toInt(), accent = 0xFF4ADE80.toInt()),
+        Room("break", "BREAK ROOM", 15, 29, 11, 12,
             floor = 0xFF453522.toInt(), floorAlt = 0xFF54422B.toInt(), accent = 0xFFFBBF24.toInt()),
-        Room("server", "SERVER ROOM", 46, 31, 10, 10,
+        Room("server", "SERVER ROOM", 27, 29, 11, 12,
             floor = 0xFF1C1613.toInt(), floorAlt = 0xFF251E19.toInt(), accent = 0xFF22D3EE.toInt()),
-        Room("obs", "OBSERVATION", 57, 31, 6, 10,
+        Room("display", "PROJECT DISPLAY", 3, 43, 35, 2,
+            floor = 0xFF331B2A.toInt(), floorAlt = 0xFF41223A.toInt(), accent = 0xFFF472B6.toInt()),
+        Room("obs", "OBSERVATION", 27, 45, 11, 11,
             floor = 0xFF16221F.toInt(), floorAlt = 0xFF1E2D29.toInt(), accent = 0xFF38BDF8.toInt()),
-        Room("garden", "GARDEN COURT", 15, 31, 31, 12,
+        Room("garden", "GARDEN COURT", 0, 41, 40, 31,
             floor = 0xFF33511E.toInt(), floorAlt = 0xFF3F6228.toInt(), accent = 0xFF86EFAC.toInt()),
     )
     private val roomById = rooms.associateBy { it.id }
@@ -83,49 +83,78 @@ object OfficeMap {
 
     private val ascii = listOf(
         "",
-        "    ######    YYYYY ##########    YYYYY    #########  YYYYYYYYY",
-        "   #EEEEE#    YYYYY#VVVVVVVVV#    YYYYY    #RRRRRRRR# YYYYYYYYY",
-        "  #EEEEEE#    YYYYY#VVVVVVVVV#    YYYY#####RRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEE####YYYYY#VVVVVVVVV#    YYYY#RRRRRRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEEEEE#YYYYY#VVVVVVVVVV#####YYY#RRRRRRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEEEEEDYYYYY#VVVVVVVVVVVVVV#YYYDRRRRRRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEEEEE#YYYYYDVVVVVVVVVVVVVV#YYY#RRRRRRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEEEEE#YYYYY#VVVVVVVVVVVVVV#YYY#RRRRRRRRRRRRRR#YYYYYYYYY",
-        "  #EEEEEEEEEE#YYYYY#VVVVVVVVVVVVVV#YYY#RRRRRRRRRRRRRR#YYYYYYYYY",
-        "   #EEEEEEEE# YYYYY#VVVVVVVVVVVVVV#YYYY#RRRRRRRRRRRR# YYYYYYYYY",
-        "    ###D####  YYYYY#VVVVVVVVVVVVVV#YYYY #####D######  YYYYYYYYY",
-        "  ..................######D#######.............................",
-        "    ###D####  .................................  #####D######",
-        "   #AAAAAAAA# ................................. #GGGGGGGGGGGG#",
-        "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAA#.................................#GGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAA#............YYY...YYYYYYYY.......#GGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAAD............YYY...YYYYYYYY.......DGGGGGGGGGGGGGG#",
-        "  #AAAAAAAAAA#............YYY...YYYYYYYY.......#GGGGGG#####GGG#",
-        "  #AAAAAAAAAA#............YYY...YYYYYYYY.......#GGGGG#     #GG#",
-        "  #AAAAAAAAAA#............YYY...YYYYYYYY.......#GGGGG#     #GG#",
-        "  #AAAAAAAAAA#............YYY...YYYYYYYY.......#GGGGG#     #GG#",
-        "  #AAAAAAAAAAD............YYY...YYYYYYYY.......#GGGGG#     #GG#",
-        "  #AAAAAAAAAA#............YYY...YYYYYYYY.......#GGGGG#     #GG#",
-        "   #AAAAAAAA# .................................DGGGGGG#####GGG#",
-        "    ########  ................................. #GGGGGGGGGGGG#",
-        "              ..PPPPPPPPPPPPPPPPPPPPPPPPPPPPP..  ###GGGGGGGG#",
-        "    ########  ..PPPPPPPPPPPPPPPPPPPPPPPPPPPPP..     #GGGGGGGG##",
-        "   #MMMMMMMM# ##....................................DGGGGGGGGG#",
-        "  #MMMMMMMMMM#M#....................................###########",
-        "  #MMMMMMMMMMMM#DYYYYYYYYYYYYY.YYYYYY.YYYYYYYYYYYY#D###YYYY##YY",
-        "  #MMMMMMMMMMM##Y###D####YYYYY.YYYYYY.YYYYYYYYYYYY#SSSS#YY#OO#Y",
-        "  #MMMMMMMMMMDYY#BBBBBBBB#YYYY.YYYYYY.YYYYYYYYYYYY#SSSS#YDOOOO#",
-        "  #MMMMMMMMMM#Y#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYY####SSSSS#Y#OOOO#",
-        "  #MMMMMMMMMM#Y#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYYDSSSSSSSS#Y#OOOO#",
-        "   #MMMMMMMM# YDBBBBBBBBBBD..................Y#SSSSSSSS#Y#OOOO#",
-        "    ######D#  Y#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYY#SSSSSSSS#Y#OOOO#",
-        "  YYYYYYYYYYYYY#BBBBBBBBBB#YYY.YYYYYY.YYYYYYYY#SSSSSSSS#Y#OOOO#",
-        "  YYYYYYYYYYYYYY#BBBBBBBB#YYYY.YYYYYY.YYYYYYYY#SSSSSSSS#YY#OO#Y",
-        "  YYYYYYYYYYYYYYY########YYYYY.YYYYYY.YYYYYYYYY########YYYY##YY",
-        "  YYYYYYYYYYYYYYYYYYYYYYYYYYYY.YYYYYY.YYYYYYYYYYYYYYYYYYYYYYYYY",
-        "  YYYYYYYYYYYYYYYYYYYYYYYYYYYY.YYYYYY.YYYYYYYYYYYYYYYYYYYYYYYYY",
-        ""
+        "YY   #######  Y ######    Y    #####  YY",
+        "YY  #EEEEEEE# Y#VVVVV#    Y    #RRRR# YY",
+        "YY #EEEEEEEEE#Y#VVVVV#    Y####RRRRRR#YY",
+        "YY #EEEEEEEEE#Y#VVVVVV####Y#RRRRRRRRR#YY",
+        "YY #EEEEEEEEE#Y#VVVVVVVVV#Y#RRRRRRRRR#YY",
+        "YY #EEEEEEEEEDYDVVVVVVVVV#YDRRRRRRRRR#YY",
+        "YY #EEEEEEEEE#Y#VVVVVVVVV#Y#RRRRRRRRR#YY",
+        "YY #EEEEEEEEE#Y#VVVVVVVVV#Y#RRRRRRRRR#YY",
+        "YY #EEEEEEEEE#Y#VVVVVVVVV#Y#RRRRRRRRR#YY",
+        "YY  #EEEEEEE# Y#VVVVVVVVV#Y #RRRRRRR# YY",
+        "YY   ###D###  Y ####D#### Y  ###D###  YY",
+        "........................................",
+        "........................................",
+        "YY   ###D###  Y...........Y  ###D###  YY",
+        "YY  #AAAAAAA# Y...........Y #GGGGGGG# YY",
+        "YY #AAAAAAAAA#Y...........Y#GGGGGGGGG#YY",
+        "YY #AAAAAAAAA#Y..YY...YY..Y#GGGGGGGGG#YY",
+        "YY #AAAAAAAAA#Y..YY...YY..Y#GGGGGGGGG#YY",
+        "YY #AAAAAAAAA#Y..YY...YY..Y#GGGGGGGGG#YY",
+        "YY #AAAAAAAAADY..YY...YY..YDGGGGGGGGG#YY",
+        "YY #AAAAAAAAA#Y..YY...YY..Y#GGGGGGGGG#YY",
+        "YY #AAAAAAAAA#Y..YY...YY..Y#GGGGGGGGG#YY",
+        "YY #AAAAAAAAA#Y..YY...YY..Y#GGGGGGGGG#YY",
+        "YY #AAAAAAAAA#Y...........Y#GGGGGGGGG#YY",
+        "YY  #AAAAAAA# Y...........Y #GGGGGGG# YY",
+        "YY   ###D###  Y...........Y  ###D###  YY",
+        "........................................",
+        "........................................",
+        "YY   ###D###  Y  ###D###  Y    #D#### YY",
+        "YY  #MMMMMMM# Y #BBBBBBB# Y    #SSSSS#YY",
+        "YY #MMMMMMMMM#Y#BBBBBBBBB#Y    #SSSSS#YY",
+        "YY #MMMMMMMMM#Y#BBBBBBBBB#Y####SSSSSS#YY",
+        "YY #MMMMMMMMM#Y#BBBBBBBBB#Y#SSSSSSSSS#YY",
+        "YY #MMMMMMMMMDYDBBBBBBBBBDYDSSSSSSSSS#YY",
+        "YY #MMMMMMMMM#Y#BBBBBBBBB#Y#SSSSSSSSS#YY",
+        "YY #MMMMMMMMM#Y#BBBBBBBBB#Y#SSSSSSSSS#YY",
+        "YY #MMMMMMMMM#Y#BBBBBBBBB#Y#SSSSSSSSS#YY",
+        "YY #MMMMMMMMM#Y#BBBBBBBBB#Y#SSSSSSSSS#YY",
+        "YY  #MMMMMMM# Y #BBBBBBB# Y#SSSSSSSSS#YY",
+        "YY   ###D###  Y  ###D###  Y ####D#### YY",
+        "........................................",
+        "........................................",
+        "YY PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPYY",
+        "YY PPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPPYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYY###D###YYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYY#OOOOOOO#YYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYY#OOOOOOOOO#YY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYY#OOOOOOOOO#YY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYY#OOOOOOOOO#YY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYDOOOOOOOOO#YY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYY#OOOOOOOOO#YY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYY#OOOOOOOOO#YY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYY#OOOOOOOOO#YY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYY#OOOOOOO#YYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYY###D###YYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY ...................................YY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+        "YY YYYYYYYYYYYYYYYYY.YYYYYYYYYYYYYYYYYYY",
+    )
 
     /** ASCII letter -> zone room id. '.' handled separately (atrium). */
     private val zoneLetter = mapOf(
@@ -216,206 +245,162 @@ object OfficeMap {
     }
 
     private fun placeFurniture() {
-        // ---------- EXECUTIVE wing (interior x3-12, y2-10) ----------
-        furn(FurnKind.DESK, 5, 3, 4, 2, "exec", variant = 3)   // executive desk
-        furn(FurnKind.CHAIR, 6, 5, 1, 1, "exec", blocking = false)
-        deskSlots += DeskSlot("exec", 6, 5, 6, 4)
-        furn(FurnKind.HOLO, 8, 2, 2, 1, "exec", blocking = false)    // strategy holo
-        furn(FurnKind.SCREEN, 12, 4, 1, 2, "exec", blocking = false) // monitor wall E
-        furn(FurnKind.WHITEBOARD, 3, 2, 2, 1, "exec", blocking = false)
+        // ---------- EXECUTIVE ----------
+        desk("exec", 5, 3, 3, 6, 4)
+        furn(FurnKind.HOLO, 9, 2, 2, 1, "exec", blocking = false)
+        furn(FurnKind.SCREEN, 11, 4, 1, 2, "exec", blocking = false)
+        furn(FurnKind.WHITEBOARD, 4, 2, 2, 1, "exec", blocking = false)
         furn(FurnKind.SOFA, 9, 9, 2, 1, "exec")
-        furn(FurnKind.PLANT, 3, 10, 1, 1, "exec")
+        furn(FurnKind.PLANT, 4, 10, 1, 1, "exec")
         furn(FurnKind.PLANT, 12, 10, 1, 1, "exec")
         furn(FurnKind.RUG, 5, 6, 3, 2, "exec", blocking = false)
         furn(FurnKind.NEON, 4, 10, 8, 1, "exec", blocking = false)
-
-        // ---------- DEV STUDIO (interior x20-32, y2-11) ----------
-        desk("dev", 21, 3, 3, 22, 4)
-        desk("dev", 26, 3, 3, 27, 4)
-        desk("dev", 21, 7, 3, 22, 8)
-        desk("dev", 27, 7, 3, 28, 8)
-        furn(FurnKind.SHELF, 20, 5, 2, 1, "dev")
-        furn(FurnKind.SERVER, 30, 5, 2, 2, "dev")
-        furn(FurnKind.LOCKER, 20, 10, 1, 2, "dev")
-        furn(FurnKind.WHITEBOARD, 22, 2, 3, 1, "dev", blocking = false)
-        furn(FurnKind.PLANT, 32, 10, 1, 1, "dev")
-        furn(FurnKind.NEON, 21, 11, 10, 1, "dev", blocking = false)
-
-        // ---------- RESEARCH (interior x40-52, y2-10) ----------
-        desk("research", 43, 4, 2, 44, 5)
-        desk("research", 48, 7, 1, 49, 8)
-        furn(FurnKind.SHELF, 40, 3, 2, 2, "research")
-        furn(FurnKind.SHELF, 51, 3, 2, 2, "research")
-        furn(FurnKind.SHELF, 40, 8, 2, 1, "research")
-        furn(FurnKind.SHELF, 51, 8, 2, 1, "research")
-        furn(FurnKind.SCREEN, 43, 2, 4, 1, "research", blocking = false)
-        furn(FurnKind.WHITEBOARD, 47, 2, 2, 1, "research", blocking = false)
-        furn(FurnKind.PLANT, 40, 10, 1, 1, "research")
-        furn(FurnKind.PLANT, 52, 10, 1, 1, "research")
-        furn(FurnKind.NEON, 41, 10, 9, 1, "research", blocking = false)
-
-        // ---------- LOUNGE / COMMUNICATION (interior x3-12, y14-25) ----------
-        desk("lounge", 10, 15, 2, 11, 16)
-        furn(FurnKind.SOFA, 4, 22, 3, 1, "lounge")
-        furn(FurnKind.SOFA, 7, 22, 1, 1, "lounge", variant = 1)
-        furn(FurnKind.COFFEE, 12, 14, 1, 1, "lounge")
+        // ---------- DEV STUDIO ----------
+        desk("dev", 17, 3, 2, 18, 4)
+        desk("dev", 20, 3, 2, 21, 4)
+        desk("dev", 17, 7, 2, 18, 8)
+        furn(FurnKind.SHELF, 16, 5, 1, 2, "dev")
+        furn(FurnKind.SERVER, 23, 5, 1, 2, "dev")
+        furn(FurnKind.LOCKER, 16, 9, 1, 2, "dev")
+        furn(FurnKind.WHITEBOARD, 18, 2, 3, 1, "dev", blocking = false)
+        furn(FurnKind.PLANT, 24, 10, 1, 1, "dev")
+        furn(FurnKind.NEON, 17, 10, 7, 1, "dev", blocking = false)
+        // ---------- RESEARCH ----------
+        desk("research", 30, 4, 2, 31, 5)
+        desk("research", 33, 7, 1, 34, 8)
+        furn(FurnKind.SHELF, 28, 3, 2, 2, "research")
+        furn(FurnKind.SHELF, 35, 3, 1, 2, "research")
+        furn(FurnKind.SHELF, 28, 8, 2, 1, "research")
+        furn(FurnKind.SHELF, 35, 8, 1, 1, "research")
+        furn(FurnKind.SCREEN, 30, 2, 4, 1, "research", blocking = false)
+        furn(FurnKind.WHITEBOARD, 34, 2, 2, 1, "research", blocking = false)
+        furn(FurnKind.PLANT, 28, 10, 1, 1, "research")
+        furn(FurnKind.PLANT, 36, 10, 1, 1, "research")
+        furn(FurnKind.NEON, 29, 10, 7, 1, "research", blocking = false)
+        // ---------- LOUNGE ----------
+        desk("lounge", 10, 16, 2, 11, 17)
+        furn(FurnKind.SOFA, 5, 22, 3, 1, "lounge")
+        furn(FurnKind.SOFA, 8, 22, 1, 1, "lounge", variant = 1)
+        furn(FurnKind.COFFEE, 12, 15, 1, 1, "lounge")
         furn(FurnKind.TABLE, 7, 24, 3, 1, "lounge")
         furn(FurnKind.CHAIR, 7, 23, 1, 1, "lounge", blocking = false)
         furn(FurnKind.CHAIR, 9, 23, 1, 1, "lounge", blocking = false)
-        furn(FurnKind.SHELF, 3, 15, 2, 1, "lounge")
-        furn(FurnKind.WHITEBOARD, 10, 14, 2, 1, "lounge", blocking = false)
-        furn(FurnKind.PLANT, 3, 24, 1, 1, "lounge")
-        furn(FurnKind.PLANT, 3, 25, 1, 1, "lounge")
-        furn(FurnKind.VENDING, 3, 14, 1, 1, "lounge")
+        furn(FurnKind.SHELF, 4, 16, 2, 1, "lounge")
+        furn(FurnKind.WHITEBOARD, 10, 15, 2, 1, "lounge", blocking = false)
+        furn(FurnKind.PLANT, 4, 24, 1, 1, "lounge")
+        furn(FurnKind.PLANT, 4, 25, 1, 1, "lounge")
+        furn(FurnKind.VENDING, 4, 15, 1, 1, "lounge")
         furn(FurnKind.RUG, 5, 22, 5, 1, "lounge", blocking = false)
-        furn(FurnKind.NEON, 4, 25, 8, 1, "lounge", blocking = false)
-
-        // ---------- MEETING (interior x3-12, y29-37) ----------
-        furn(FurnKind.TABLE, 6, 32, 4, 2, "meeting")
-        listOf(5, 10).forEach { furn(FurnKind.CHAIR, it, 32, 1, 1, "meeting", blocking = false) }
-        listOf(7, 8).forEach {
-            furn(FurnKind.CHAIR, it, 31, 1, 1, "meeting", blocking = false)
-            furn(FurnKind.CHAIR, it, 34, 1, 1, "meeting", blocking = false)
-        }
-        furn(FurnKind.SCREEN, 6, 29, 4, 1, "meeting", blocking = false)
-        furn(FurnKind.RUG, 5, 31, 6, 3, "meeting", blocking = false)
-        furn(FurnKind.WHITEBOARD, 11, 29, 1, 1, "meeting", blocking = false)
-        furn(FurnKind.WHITEBOARD, 15, 30, 1, 2, "meeting", blocking = false)
-        furn(FurnKind.PLANT, 4, 29, 1, 1, "meeting")
-        furn(FurnKind.PLANT, 12, 35, 1, 1, "meeting")
-        furn(FurnKind.NEON, 4, 36, 8, 1, "meeting", blocking = false)
-
-        // ---------- CENTRAL ATRIUM (open floor x14-46, y13-28) ----------
-        furn(FurnKind.BOARD, 28, 15, 6, 1, "plaza")        // command board (north edge)
-        furn(FurnKind.FOUNTAIN, 33, 20, 2, 2, "plaza")    // command monument
-        furn(FurnKind.HOLO, 24, 21, 3, 1, "plaza", blocking = false)
-        furn(FurnKind.RUG, 26, 18, 8, 3, "plaza", blocking = false)
-        desk("plaza", 18, 16, 2, 19, 17)
-        desk("plaza", 38, 16, 2, 39, 17)
-        desk("plaza", 18, 24, 1, 19, 25)
-        furn(FurnKind.TABLE, 33, 23, 3, 1, "plaza")
-        furn(FurnKind.CHAIR, 33, 24, 1, 1, "plaza", blocking = false)
-        furn(FurnKind.CHAIR, 35, 24, 1, 1, "plaza", blocking = false)
-        furn(FurnKind.SOFA, 17, 21, 2, 1, "plaza")
-        listOf(20, 24, 28, 32, 36, 40).forEach {
-            furn(FurnKind.SCREEN, it, 26, 1, 1, "plaza", blocking = false)
-        }
-        furn(FurnKind.COFFEE, 44, 15, 1, 1, "plaza")
-        furn(FurnKind.VENDING, 17, 15, 1, 1, "plaza")
-        furn(FurnKind.PLANT, 16, 14, 1, 1, "plaza")
-        furn(FurnKind.PLANT, 45, 25, 1, 1, "plaza")
-        furn(FurnKind.NEON, 26, 13, 8, 1, "plaza", blocking = false)
-        // atrium life: corner planters, bench pairs, path lighting
-        listOf(15 to 14, 45 to 14, 15 to 27, 45 to 27, 20 to 28, 42 to 28).forEach { (px, py) ->
-            furn(FurnKind.PLANT, px, py, 1, 1, "plaza") }
-        furn(FurnKind.TABLE, 24, 19, 2, 1, "plaza")
-        furn(FurnKind.CHAIR, 24, 20, 1, 1, "plaza", blocking = false)
-        furn(FurnKind.CHAIR, 25, 20, 1, 1, "plaza", blocking = false)
-        furn(FurnKind.TABLE, 38, 22, 2, 1, "plaza")
-        furn(FurnKind.CHAIR, 38, 21, 1, 1, "plaza", blocking = false)
-        furn(FurnKind.CHAIR, 39, 21, 1, 1, "plaza", blocking = false)
-        furn(FurnKind.RUG, 30, 22, 6, 2, "plaza", blocking = false)
-        furn(FurnKind.NEON, 15, 21, 3, 1, "plaza", blocking = false)
-        furn(FurnKind.NEON, 42, 18, 3, 1, "plaza", blocking = false)
-        // walkway carpets crossing the atrium
-        listOf(20 to 20, 20 to 25, 34 to 20, 34 to 25).forEach { (rx, ry) ->
-            furn(FurnKind.RUG, rx, ry, 8, 1, "plaza", blocking = false) }
-        // command plaza: holo stage + communal tables + planter grid
-        furn(FurnKind.HOLO, 31, 17, 3, 1, "plaza", blocking = false)
-        furn(FurnKind.TABLE, 30, 18, 4, 1, "plaza")
-        furn(FurnKind.CHAIR, 30, 19, 1, 1, "plaza", blocking = false)
-        furn(FurnKind.CHAIR, 33, 19, 1, 1, "plaza", blocking = false)
-        furn(FurnKind.TABLE, 22, 22, 3, 1, "plaza")
-        furn(FurnKind.CHAIR, 22, 23, 1, 1, "plaza", blocking = false)
-        furn(FurnKind.CHAIR, 24, 23, 1, 1, "plaza", blocking = false)
-        furn(FurnKind.TABLE, 40, 19, 3, 1, "plaza")
-        furn(FurnKind.CHAIR, 40, 20, 1, 1, "plaza", blocking = false)
-        furn(FurnKind.CHAIR, 42, 20, 1, 1, "plaza", blocking = false)
-        listOf(17 to 17, 29 to 15, 37 to 16, 44 to 22, 17 to 25, 29 to 27,
-            37 to 26, 44 to 16).forEach { (px, py) ->
-            furn(FurnKind.PLANT, px, py, 1, 1, "plaza") }
-        furn(FurnKind.RUG, 29, 19, 6, 3, "plaza", blocking = false)
-
-        // ---------- PROJECT DISPLAY gallery (x16-44, y27-28) ----------
-        desk("display", 30, 27, 2, 31, 28)
-        furn(FurnKind.SHELF, 18, 27, 3, 1, "display")
-        furn(FurnKind.SHELF, 38, 27, 2, 1, "display")
-        furn(FurnKind.PLANT, 16, 28, 1, 1, "display")
-        furn(FurnKind.PLANT, 44, 28, 1, 1, "display")
-
-        // ---------- ENGINEERING complex (interior x48-61, y14-28) ----------
-        desk("eng", 50, 15, 2, 51, 16)
-        desk("eng", 58, 17, 2, 59, 18)
-        desk("eng", 50, 24, 2, 51, 25)
-        desk("eng", 55, 28, 2, 56, 29)
-        furn(FurnKind.DESK, 56, 25, 3, 1, "eng")      // test bench
-        furn(FurnKind.CHAIR, 57, 26, 1, 1, "eng", blocking = false)
-        deskSlots += DeskSlot("eng", 57, 26, 57, 25)
-        furn(FurnKind.SHELF, 48, 15, 1, 2, "eng")     // component rack
-        furn(FurnKind.SERVER, 60, 15, 2, 2, "eng")    // test rig
-        furn(FurnKind.SHELF, 60, 20, 1, 2, "eng")
-        furn(FurnKind.WHITEBOARD, 48, 14, 2, 1, "eng", blocking = false)
-        furn(FurnKind.SCREEN, 51, 14, 3, 1, "eng", blocking = false)
-        furn(FurnKind.PLANT, 61, 28, 1, 1, "eng")
-        furn(FurnKind.NEON, 50, 26, 9, 1, "eng", blocking = false)
-
-        // ---------- BREAK ROOM pavilion (interior x16-25, y33-39) ----------
+        furn(FurnKind.NEON, 5, 25, 7, 1, "lounge", blocking = false)
+        // ---------- CENTRAL ATRIUM ----------
+        furn(FurnKind.BOARD, 19, 14, 4, 1, "plaza")
+        furn(FurnKind.FOUNTAIN, 19, 20, 2, 2, "plaza")
+        furn(FurnKind.HOLO, 20, 17, 2, 1, "plaza", blocking = false)
+        furn(FurnKind.RUG, 19, 18, 3, 3, "plaza", blocking = false)
+        desk("plaza", 16, 15, 2, 17, 16)
+        desk("plaza", 23, 15, 2, 24, 16)
+        desk("plaza", 16, 24, 1, 17, 25)
+        furn(FurnKind.TABLE, 19, 23, 2, 1, "plaza")
+        furn(FurnKind.CHAIR, 19, 24, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.CHAIR, 20, 24, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.SOFA, 15, 21, 2, 1, "plaza")
+        furn(FurnKind.SCREEN, 17, 25, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.SCREEN, 19, 25, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.SCREEN, 21, 25, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.SCREEN, 23, 25, 1, 1, "plaza", blocking = false)
+        furn(FurnKind.COFFEE, 24, 15, 1, 1, "plaza")
+        furn(FurnKind.VENDING, 15, 15, 1, 1, "plaza")
+        furn(FurnKind.PLANT, 15, 14, 1, 1, "plaza")
+        furn(FurnKind.PLANT, 25, 14, 1, 1, "plaza")
+        furn(FurnKind.NEON, 19, 13, 4, 1, "plaza", blocking = false)
+        furn(FurnKind.PLANT, 17, 17, 1, 1, "plaza")
+        furn(FurnKind.PLANT, 18, 17, 1, 1, "plaza")
+        furn(FurnKind.PLANT, 17, 23, 1, 1, "plaza")
+        furn(FurnKind.PLANT, 18, 23, 1, 1, "plaza")
+        furn(FurnKind.PLANT, 22, 17, 1, 1, "plaza")
+        furn(FurnKind.PLANT, 23, 17, 1, 1, "plaza")
+        furn(FurnKind.PLANT, 22, 23, 1, 1, "plaza")
+        furn(FurnKind.PLANT, 23, 23, 1, 1, "plaza")
+        // ---------- ENGINEERING ----------
+        desk("eng", 30, 16, 2, 31, 17)
+        desk("eng", 34, 18, 2, 35, 19)
+        desk("eng", 30, 23, 2, 31, 24)
+        furn(FurnKind.SHELF, 28, 16, 1, 2, "eng")
+        furn(FurnKind.SERVER, 34, 15, 2, 2, "eng")
+        furn(FurnKind.WHITEBOARD, 28, 15, 2, 1, "eng", blocking = false)
+        furn(FurnKind.SCREEN, 31, 15, 3, 1, "eng", blocking = false)
+        furn(FurnKind.PLANT, 36, 25, 1, 1, "eng")
+        furn(FurnKind.NEON, 30, 25, 6, 1, "eng", blocking = false)
+        // ---------- MEETING ----------
+        furn(FurnKind.TABLE, 7, 32, 4, 2, "meeting")
+        furn(FurnKind.CHAIR, 6, 32, 1, 1, "meeting", blocking = false)
+        furn(FurnKind.CHAIR, 11, 32, 1, 1, "meeting", blocking = false)
+        furn(FurnKind.CHAIR, 7, 31, 1, 1, "meeting", blocking = false)
+        furn(FurnKind.CHAIR, 7, 34, 1, 1, "meeting", blocking = false)
+        furn(FurnKind.CHAIR, 8, 31, 1, 1, "meeting", blocking = false)
+        furn(FurnKind.CHAIR, 8, 34, 1, 1, "meeting", blocking = false)
+        furn(FurnKind.SCREEN, 7, 31, 4, 1, "meeting", blocking = false)
+        furn(FurnKind.RUG, 6, 31, 6, 3, "meeting", blocking = false)
+        furn(FurnKind.WHITEBOARD, 11, 31, 1, 1, "meeting", blocking = false)
+        furn(FurnKind.PLANT, 4, 31, 1, 1, "meeting")
+        furn(FurnKind.PLANT, 12, 39, 1, 1, "meeting")
+        furn(FurnKind.NEON, 5, 39, 7, 1, "meeting", blocking = false)
+        // ---------- BREAK ROOM ----------
         furn(FurnKind.SOFA, 18, 38, 3, 1, "break")
         furn(FurnKind.SOFA, 21, 38, 1, 1, "break", variant = 1)
-        furn(FurnKind.COFFEE, 24, 33, 1, 1, "break")
-        furn(FurnKind.TABLE, 21, 35, 2, 1, "break")
+        furn(FurnKind.COFFEE, 24, 31, 1, 1, "break")
+        furn(FurnKind.VENDING, 24, 32, 1, 1, "break")
+        furn(FurnKind.TABLE, 20, 35, 2, 1, "break")
+        furn(FurnKind.CHAIR, 20, 34, 1, 1, "break", blocking = false)
         furn(FurnKind.CHAIR, 21, 34, 1, 1, "break", blocking = false)
-        furn(FurnKind.CHAIR, 22, 34, 1, 1, "break", blocking = false)
-        furn(FurnKind.PLANT, 17, 33, 1, 1, "break")
+        furn(FurnKind.PLANT, 17, 31, 1, 1, "break")
         furn(FurnKind.PLANT, 24, 39, 1, 1, "break")
-        furn(FurnKind.VENDING, 25, 34, 1, 1, "break")
         furn(FurnKind.VENDING, 17, 39, 1, 1, "break")
         furn(FurnKind.RUG, 18, 37, 5, 1, "break", blocking = false)
-        furn(FurnKind.NEON, 17, 39, 7, 1, "break", blocking = false)
-
-        // ---------- SERVER FACILITY (interior x47-53, y32-39) ----------
-        furn(FurnKind.SERVER, 50, 33, 2, 2, "server")
-        furn(FurnKind.SERVER, 52, 33, 2, 2, "server")
-        furn(FurnKind.SERVER, 48, 36, 2, 2, "server")
-        furn(FurnKind.SCREEN, 50, 32, 3, 1, "server", blocking = false)
-        desk("server", 50, 37, 1, 51, 38)
-        furn(FurnKind.NEON, 48, 39, 5, 1, "server", blocking = false)
-
-        // ---------- OBSERVATION (interior x57-61, y32-39) ----------
-        furn(FurnKind.HOLO, 61, 33, 1, 1, "obs", blocking = false)
-        furn(FurnKind.SCREEN, 58, 32, 2, 1, "obs", blocking = false)
-        desk("obs", 58, 35, 2, 59, 36)
-        furn(FurnKind.SHELF, 58, 38, 2, 1, "obs")
-        furn(FurnKind.PLANT, 60, 32, 1, 1, "obs")
-        furn(FurnKind.PLANT, 61, 38, 1, 1, "obs")
-        furn(FurnKind.RUG, 58, 34, 3, 1, "obs", blocking = false)
-        furn(FurnKind.NEON, 58, 39, 2, 1, "obs", blocking = false)
-
-        // ---------- GARDEN COURT (outdoor: lawns, paths, trees, benches) ----------
-        furn(FurnKind.TREE, 28, 32, 2, 2, "garden")
-        furn(FurnKind.TREE, 42, 32, 2, 2, "garden")
-        furn(FurnKind.TREE, 16, 41, 2, 2, "garden")
-        furn(FurnKind.TREE, 34, 41, 2, 2, "garden")
-        furn(FurnKind.TREE, 44, 33, 2, 2, "garden")
-        // north courtyards between the wings
-        furn(FurnKind.TREE, 15, 3, 2, 2, "garden")
-        furn(FurnKind.TREE, 16, 8, 2, 2, "garden")
-        furn(FurnKind.TREE, 35, 4, 2, 2, "garden")
-        furn(FurnKind.TREE, 35, 9, 2, 2, "garden")
-        furn(FurnKind.TREE, 55, 3, 2, 2, "garden")
-        furn(FurnKind.TREE, 60, 7, 2, 2, "garden")
-        furn(FurnKind.FOUNTAIN, 57, 9, 2, 2, "garden")
-        // benches + planting
-        furn(FurnKind.TABLE, 32, 34, 2, 1, "garden")
-        furn(FurnKind.CHAIR, 32, 33, 1, 1, "garden", blocking = false)
-        furn(FurnKind.CHAIR, 33, 33, 1, 1, "garden", blocking = false)
-        furn(FurnKind.TABLE, 38, 39, 2, 1, "garden")
-        furn(FurnKind.CHAIR, 38, 40, 1, 1, "garden", blocking = false)
-        furn(FurnKind.CHAIR, 39, 40, 1, 1, "garden", blocking = false)
-        furn(FurnKind.PLANT, 20, 41, 1, 1, "garden")
-        furn(FurnKind.PLANT, 45, 41, 1, 1, "garden")
-        listOf(17 to 33, 23 to 33, 30 to 36, 44 to 36, 50 to 36).forEach { (px, py) ->
-            furn(FurnKind.PLANT, px, py, 1, 1, "garden") }
+        furn(FurnKind.NEON, 18, 39, 6, 1, "break", blocking = false)
+        // ---------- SERVER ROOM ----------
+        furn(FurnKind.SERVER, 31, 32, 2, 2, "server")
+        furn(FurnKind.SERVER, 33, 33, 2, 2, "server")
+        furn(FurnKind.SERVER, 29, 35, 2, 2, "server")
+        furn(FurnKind.SCREEN, 31, 31, 3, 1, "server", blocking = false)
+        desk("server", 31, 38, 1, 32, 39)
+        furn(FurnKind.NEON, 29, 39, 6, 1, "server", blocking = false)
+        // ---------- PROJECT DISPLAY ----------
+        desk("display", 19, 43, 2, 20, 44)
+        furn(FurnKind.SHELF, 5, 43, 3, 1, "display")
+        furn(FurnKind.SHELF, 30, 44, 3, 1, "display")
+        furn(FurnKind.PLANT, 3, 43, 1, 1, "display")
+        furn(FurnKind.PLANT, 37, 43, 1, 1, "display")
+        // ---------- OBSERVATION ----------
+        furn(FurnKind.HOLO, 35, 47, 1, 1, "obs", blocking = false)
+        furn(FurnKind.SCREEN, 28, 46, 2, 1, "obs", blocking = false)
+        desk("obs", 29, 50, 2, 30, 51)
+        furn(FurnKind.SHELF, 28, 53, 2, 1, "obs")
+        furn(FurnKind.PLANT, 36, 46, 1, 1, "obs")
+        furn(FurnKind.PLANT, 36, 54, 1, 1, "obs")
+        furn(FurnKind.RUG, 29, 49, 3, 1, "obs", blocking = false)
+        furn(FurnKind.NEON, 29, 54, 3, 1, "obs", blocking = false)
+        // ---------- GARDEN ----------
+        furn(FurnKind.FOUNTAIN, 9, 52, 2, 2, "garden")
+        furn(FurnKind.TABLE, 6, 60, 2, 1, "garden")
+        furn(FurnKind.CHAIR, 6, 61, 1, 1, "garden", blocking = false)
+        furn(FurnKind.CHAIR, 7, 61, 1, 1, "garden", blocking = false)
+        furn(FurnKind.TABLE, 30, 62, 2, 1, "garden")
+        furn(FurnKind.CHAIR, 30, 63, 1, 1, "garden", blocking = false)
+        furn(FurnKind.CHAIR, 31, 63, 1, 1, "garden", blocking = false)
+        furn(FurnKind.TABLE, 14, 66, 2, 1, "garden")
+        furn(FurnKind.CHAIR, 14, 67, 1, 1, "garden", blocking = false)
+        furn(FurnKind.CHAIR, 15, 67, 1, 1, "garden", blocking = false)
+        furn(FurnKind.TREE, 4, 48, 2, 2, "garden")
+        furn(FurnKind.TREE, 35, 66, 2, 2, "garden")
+        furn(FurnKind.TREE, 24, 68, 2, 2, "garden")
+        furn(FurnKind.TREE, 5, 69, 2, 2, "garden")
+        furn(FurnKind.PLANT, 15, 48, 1, 1, "garden")
+        furn(FurnKind.PLANT, 33, 58, 1, 1, "garden")
+        furn(FurnKind.PLANT, 25, 63, 1, 1, "garden")
+        furn(FurnKind.PLANT, 12, 70, 1, 1, "garden")
+        furn(FurnKind.PLANT, 26, 60, 1, 1, "garden")
+        furn(FurnKind.NEON, 10, 58, 4, 1, "garden", blocking = false)
     }
 
     // ================= WALKABILITY =================
@@ -511,13 +496,13 @@ object OfficeMap {
             .map { it.x to it.y }.toMutableList()
         when (roomId) {
             "meeting" -> out += listOf(
-                5 to 32, 10 to 32, 7 to 31, 8 to 31, 7 to 34, 8 to 34)
-            "lounge" -> out += listOf(4 to 21, 5 to 21, 6 to 21, 7 to 21)
+                6 to 32, 11 to 32, 7 to 31, 8 to 31, 7 to 34, 8 to 34)
+            "lounge" -> out += listOf(5 to 23, 6 to 23, 7 to 23, 8 to 23)
             "break" -> out += listOf(18 to 37, 19 to 37, 20 to 37, 21 to 37,
-                21 to 34, 22 to 34)
-            "plaza" -> out += listOf(17 to 20, 18 to 20, 33 to 24, 35 to 24,
-                25 to 27, 35 to 27)
-            "obs" -> out += listOf(61 to 34)
+                20 to 34, 21 to 34)
+            "plaza" -> out += listOf(17 to 16, 24 to 16, 17 to 25, 19 to 24,
+                20 to 24, 15 to 22, 16 to 22)
+            "obs" -> out += listOf(30 to 51)
         }
         return out
     }
@@ -565,14 +550,17 @@ object OfficeMap {
     /** Open-atrium + walkway wander spots (verified walkable at runtime). */
     private fun plazaSpots(): List<Pair<Int, Int>> {
         val all = listOf(
-            17 to 16, 21 to 16, 25 to 16, 29 to 16, 33 to 16, 37 to 16, 41 to 16,
-            17 to 19, 21 to 19, 25 to 19, 34 to 19, 38 to 19, 42 to 19,
-            17 to 22, 21 to 22, 29 to 22, 34 to 22, 38 to 22, 42 to 22,
-            21 to 24, 25 to 24, 29 to 24, 37 to 24, 41 to 24,
-            10 to 12, 40 to 12, 55 to 12,          // grand walk
-            14 to 20, 15 to 20, 45 to 20, 46 to 20, // promenades
-            20 to 29, 40 to 29, 20 to 30, 55 to 30, // south walk
-            25 to 27, 35 to 27,                     // display gallery
+            16 to 14, 20 to 14, 24 to 14,           // atrium north walk
+            16 to 18, 20 to 18, 24 to 18,
+            16 to 22, 20 to 22, 24 to 22,
+            16 to 26, 20 to 26, 24 to 26,           // atrium south walk
+            8 to 12, 16 to 12, 24 to 12, 32 to 12,  // promenade 1
+            8 to 27, 16 to 27, 24 to 27, 32 to 27,  // promenade 2
+            8 to 41, 20 to 41, 32 to 41,            // path to gallery
+            10 to 43, 16 to 44, 24 to 44, 32 to 43, // display gallery
+            20 to 50, 20 to 60, 20 to 70,           // garden spine path
+            8 to 58, 16 to 58, 28 to 58, 34 to 58,  // garden cross path
+            10 to 66, 30 to 64,                     // garden lawns
         )
         return all.filter { walkable(it.first, it.second) }
             .let { if (it.isEmpty()) listOf(30 to 18) else it }
@@ -582,38 +570,38 @@ object OfficeMap {
      *  nearestWalkable by the view model, so approximate spots are fine). */
     fun actSpots(act: IdleAct): List<Pair<Int, Int>> = when (act) {
         IdleAct.COFFEE -> listOf(
-            16 to 38, 24 to 33,                     // break machines
-            4 to 14, 12 to 15,                      // lounge machine + table
-            43 to 15, 18 to 15)                     // atrium coffee + vending
+            23 to 32, 24 to 33,                     // break machines
+            11 to 16, 12 to 15,                     // lounge machine + table
+            23 to 16, 16 to 16)                     // atrium coffee + vending
         IdleAct.SLEEP -> listOf(
             18 to 37, 19 to 37, 20 to 37, 21 to 37, // break sofa front
-            4 to 21, 5 to 21, 6 to 21, 7 to 21)     // lounge sofa front
+            5 to 23, 6 to 23, 7 to 23, 8 to 23)     // lounge sofa front
         IdleAct.GAME -> listOf(
-            22 to 4, 27 to 4, 22 to 8, 28 to 8,     // dev desk chairs
-            51 to 16, 56 to 20, 51 to 25, 57 to 27, // eng chairs + bench
-            44 to 5, 49 to 8,                       // research chairs
-            19 to 17, 39 to 17, 19 to 25,           // atrium desks
-            59 to 36, 31 to 28, 51 to 38, 6 to 5, 11 to 16)
+            18 to 4, 21 to 4, 18 to 8,              // dev desk chairs
+            31 to 17, 35 to 19, 31 to 24, 31 to 29, // eng chairs + bench
+            31 to 5, 34 to 8,                       // research chairs
+            17 to 16, 24 to 16, 17 to 25,           // atrium desks
+            32 to 39, 20 to 44, 30 to 51, 6 to 5, 11 to 17)
         IdleAct.READ -> listOf(
-            40 to 5, 41 to 5, 51 to 5, 52 to 5,     // research shelves
-            40 to 9, 41 to 9,
-            3 to 16, 4 to 16,                       // lounge doc rack
-            48 to 35, 49 to 35, 51 to 35, 52 to 35, // server racks front
-            57 to 37, 58 to 37)                     // obs shelf front
+            28 to 5, 29 to 5, 35 to 5,              // research shelves
+            28 to 9, 29 to 9, 35 to 9,
+            4 to 17, 5 to 17,                       // lounge doc rack
+            31 to 34, 32 to 34, 33 to 35, 34 to 35, 29 to 37, 30 to 37, // server racks
+            28 to 54, 29 to 54)                     // obs shelf front
         IdleAct.STRETCH -> listOf(
-            8 to 7,                                 // exec rug edge
-            11 to 32,                               // meeting rug edge
-            25 to 19, 34 to 19,                     // atrium rug edge
-            10 to 22,                               // lounge rug edge
-            23 to 37,                               // break rug edge
-            28 to 35, 40 to 35)                     // garden lawns
+            7 to 7,                                 // exec rug edge
+            9 to 33,                                // meeting rug edge
+            20 to 19,                               // atrium rug edge
+            7 to 23,                                // lounge rug edge
+            20 to 37,                               // break rug edge
+            10 to 60, 30 to 62)                     // garden lawns
         IdleAct.CHAT -> listOf(
             7 to 31, 8 to 31, 7 to 34, 8 to 34,     // meeting table pairs
-            24 to 22, 26 to 22,                     // atrium holo pair
-            4 to 21, 6 to 21,                       // lounge sofa pair
+            21 to 18, 23 to 18,                     // atrium holo pair
+            5 to 23, 7 to 23,                       // lounge sofa pair
             19 to 37, 21 to 37,                     // break sofa pair
-            32 to 33, 33 to 33,                     // garden bench pair
-            57 to 5, 59 to 5)                       // NE courtyard pair
+            6 to 61, 7 to 61, 14 to 67, 15 to 67,   // garden bench pairs
+            31 to 60, 33 to 60)                     // garden lawn pair
         IdleAct.PHONE, IdleAct.NONE -> emptyList()
     }
 
@@ -633,20 +621,19 @@ object OfficeMap {
         // walks + atrium + garden paths (neutral warm)
         val warm = 0xFFFBBF24.toInt()
         listOf(
-            5f to 12.5f, 20f to 12.5f, 36f to 12.5f, 50f to 12.5f, 60f to 12.5f, // grand walk
-            14.5f to 20f, 45.5f to 20f,                                            // promenades
-            24f to 17.5f, 38f to 22.5f,                                            // atrium pools
-            20f to 29.5f, 40f to 29.5f, 56f to 29.5f,                              // south walk
-            30f to 36.5f, 37.5f to 33.5f,                                          // garden paths
-            16f to 6f, 36f to 6f, 58f to 6f,                                       // north courtyards
-            7f to 40.5f,                                                           // south garden
+            8f to 12.5f, 20f to 12.5f, 32f to 12.5f,   // promenade 1
+            8f to 27.5f, 20f to 27.5f, 32f to 27.5f,   // promenade 2
+            20f to 20.5f,                             // atrium pool
+            8f to 41.5f, 20f to 41.5f, 32f to 41.5f,   // gallery path
+            20f to 52f, 20f to 64f,                   // garden spine
+            10f to 58.5f, 30f to 58.5f,               // garden cross path
         ).forEach { (x, y) -> out += Light(x, y, 6f, warm) }
         out
     }
 
     /** Command-board gather tiles (in front of the atrium board, y16 row). */
-    val boardGather = listOf(29 to 16, 30 to 16, 31 to 16, 32 to 16)
+    val boardGather = listOf(19 to 15, 20 to 15, 21 to 15, 22 to 15)
 
     /** Board anchor for drawing connector lines + the live plan board. */
-    val boardPos = 31.0f to 15.6f
+    val boardPos = 21.0f to 15.6f
 }
