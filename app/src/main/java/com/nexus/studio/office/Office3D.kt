@@ -475,13 +475,24 @@ private fun updateAgentFrame(s: AgentSprite, live: LiveState, now: Long) {
     s.label.position = Position(wX(rx), centerY + 1.35f, sz)
     s.bubble.position = Position(wX(rx), centerY + 1.7f, sz)
 
-    // billboard yaw toward camera (plane front = +Z)
+    // billboard yaw: idle → face camera; walking → blend toward the travel
+    // direction (a.dir is 4-way: 0=S 1=E 2=N 3=W in tile space, which maps
+    // 1:1 onto world x/z). Clamped to ±65° off the camera axis so the sprite
+    // never turns edge-on — reads as "walking that way" without new art.
     val dx = live.cameraPos.x - s.sprite.position.x
     val dz = live.cameraPos.z - s.sprite.position.z
-    val yaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+    val camYaw = Math.toDegrees(atan2(dx.toDouble(), dz.toDouble())).toFloat()
+    var yaw = camYaw
+    if (a.moving) {
+        val dirYaw = when (a.dir) { 1 -> 90f; 2 -> 180f; 3 -> -90f; else -> 0f }
+        var diff = dirYaw - camYaw
+        while (diff > 180f) diff -= 360f
+        while (diff < -180f) diff += 360f
+        yaw = camYaw + diff.coerceIn(-65f, 65f)
+    }
     s.sprite.rotation = Float3(0f, yaw, 0f)
-    s.label.rotation = Float3(0f, yaw, 0f)
-    s.bubble.rotation = Float3(0f, yaw, 0f)
+    s.label.rotation = Float3(0f, camYaw, 0f)
+    s.bubble.rotation = Float3(0f, camYaw, 0f)
 
     // label visibility + content
     s.label.isVisible = live.showLabels
@@ -929,9 +940,13 @@ private fun buildOffice(engine: Engine, ml: MaterialLoader): Built {
         box(WT + 0.02f, h, WT + 0.02f, 0xFF141B2B.toInt(),
             wX(x + 0.5f), yPos, wZ(y + 0.5f), name = "wall")
     }
-    // door frame posts flanking the doorway tile (x15, y7)
-    box(0.12f, WALL_H, 0.3f, 0xFF1E293B.toInt(), wX(15.08f), WALL_H / 2f, wZ(7.5f))
-    box(0.12f, WALL_H, 0.3f, 0xFF1E293B.toInt(), wX(15.92f), WALL_H / 2f, wZ(7.5f))
+    // door frame: jambs on the north/south edges of the doorway tile
+    // (15,7) — the wall runs N-S so the opening is crossed along X
+    box(0.36f, WALL_H, 0.1f, 0xFF2A3A55.toInt(), wX(15.5f), WALL_H / 2f, wZ(7.04f))
+    box(0.36f, WALL_H, 0.1f, 0xFF2A3A55.toInt(), wX(15.5f), WALL_H / 2f, wZ(7.96f))
+    // header beam across the top of the opening
+    box(WT * 0.96f, 0.14f, WT * 0.96f, 0xFF1E293B.toInt(),
+        wX(15.5f), WALL_H - 0.07f, wZ(7.5f))
 
     // ---------- furniture ----------
     val furnTag = "furn:"
@@ -1143,7 +1158,7 @@ private fun buildOffice(engine: Engine, ml: MaterialLoader): Built {
     }.also { nodes += it }
     // doorway accent
     LightNode(engine, LightManager.Type.POINT) {
-        position(wX(15f), 2.2f, wZ(7.5f))
+        position(wX(15.5f), 2.2f, wZ(7.5f))
         val c = srgbToLinear(0xFFFBBF24.toInt())
         color(c[0], c[1], c[2])
         intensityCandela(18f)

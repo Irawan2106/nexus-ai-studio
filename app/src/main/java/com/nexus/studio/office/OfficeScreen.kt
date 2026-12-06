@@ -968,7 +968,8 @@ fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
         if (discussions.containsKey(oa.agent.id)) return OfficeArt.Pose.TALK
         if (oa.status == OfficeStatus.IDLE && (a.sit || a.perchUntil > now))
             return OfficeArt.Pose.SIT_A
-        if (oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE && !a.moving)
+        if ((oa.status == OfficeStatus.IDLE || oa.status == OfficeStatus.OFFLINE) &&
+            a.act != IdleAct.NONE && !a.moving)
             return when (a.act) {
                 IdleAct.SLEEP -> OfficeArt.Pose.SLEEP
                 IdleAct.GAME -> OfficeArt.Pose.SIT_A
@@ -998,11 +999,12 @@ fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
                 // seated at the meeting table: gesture / listen alternately
                 if (actFrame) OfficeArt.Pose.MEET else OfficeArt.Pose.SIT_B
             } else OfficeArt.Pose.TALK
-        oa.status == OfficeStatus.IDLE && a.sit ->
+        (oa.status == OfficeStatus.IDLE || oa.status == OfficeStatus.OFFLINE) && a.sit ->
             if (frame) OfficeArt.Pose.SIT_A else OfficeArt.Pose.SIT_B
-        oa.status == OfficeStatus.IDLE && a.perchUntil > now ->
+        (oa.status == OfficeStatus.IDLE || oa.status == OfficeStatus.OFFLINE) && a.perchUntil > now ->
             if (frame) OfficeArt.Pose.SIT_A else OfficeArt.Pose.SIT_B
-        oa.status == OfficeStatus.IDLE && a.act != IdleAct.NONE && !a.moving -> when (a.act) {
+        (oa.status == OfficeStatus.IDLE || oa.status == OfficeStatus.OFFLINE) &&
+            a.act != IdleAct.NONE && !a.moving -> when (a.act) {
             IdleAct.SLEEP -> OfficeArt.Pose.SLEEP
             IdleAct.GAME -> if (actFrame) OfficeArt.Pose.GAME else OfficeArt.Pose.TYPE_B
             IdleAct.READ -> OfficeArt.Pose.READ

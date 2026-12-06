@@ -913,7 +913,9 @@ $discussion"""
                 val seats = OfficeMap.breakSeats
                 seats[(oa.agent.id % seats.size).toInt()] to false
             }
-            OfficeStatus.IDLE -> {
+            // OFFLINE agents still live in the office — they wander and do
+            // idle activities exactly like IDLE ones (they just can't work)
+            OfficeStatus.IDLE, OfficeStatus.OFFLINE -> {
                 val homeSpots = OfficeMap.idleSpots(oa.homeRoom)
                 if (homeSpots.isEmpty()) return OfficeMap.boardGather.first() to false
                 // active ambient activity — walk to the spot first, the
@@ -978,11 +980,6 @@ $discussion"""
                 }
                 val cur = a.tx to a.ty
                 if (cur in homeSpots) cur to false else homeSpots[0] to false
-            }
-            OfficeStatus.OFFLINE -> {
-                val s = OfficeMap.slotFor(oa.homeRoom, ordinal)
-                    ?: return OfficeMap.boardGather.first() to false
-                (s.x to s.y) to false
             }
             else -> {
                 // busy / failed / unknown → own desk, sitting when working
