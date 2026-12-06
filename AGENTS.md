@@ -77,3 +77,23 @@ TODO next slice (fix together when user sends prompt):
   process). KeeperService exists; wire task execution into it.
 - **Local LLM** — run a small model (llama.cpp / MLC) on-device for
   light tasks; keep API keys for heavy work. Offline-capable + cheaper.
+- **Agent shows real work** — office sprites reflect actual task state:
+  typing when writing code, red bug on monitor when debugging, progress
+  bar over head during builds.
+- **Realtime meetings** — summoned agents walk to the room, sit, and
+  scroll real discussion bubbles (extend discussLines into a proper
+  transcript view).
+- **Day/night cycle** — room lighting follows time of day; agents go
+  home earlier at night.
+- **Smart notifications** — notify on task done / build failed, with
+  action buttons (e.g. "auto-fix") straight from the notification.
+- **Share APK from Factory** — install build artifacts via FileProvider
+  without leaving the app.
+- **Multi-device sync** — office state + settings sync across devices
+  via a private GitHub repo.
+- **Team mode** — multiple users share one office; each person's agents
+  are visible together.
+- **Agent marketplace** — share/import agent configs (prompt + endpoint)
+  as templates others can use.
+- **Project templates** — starter kits ("agent that can X") cloneable
+  into new projects.
