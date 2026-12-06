@@ -72,3 +72,8 @@ TODO next slice (fix together when user sends prompt):
 - **Tap-agent-to-chat** — talk to office agents directly from the map
   without opening the Agents screen.
 - Slice 5 (Communication Hub + shared memory) still pending user go.
+- **Real background tasks** — run agent tasks via foreground service +
+  WorkManager so they survive app swipe-kill (currently die with the
+  process). KeeperService exists; wire task execution into it.
+- **Local LLM** — run a small model (llama.cpp / MLC) on-device for
+  light tasks; keep API keys for heavy work. Offline-capable + cheaper.
