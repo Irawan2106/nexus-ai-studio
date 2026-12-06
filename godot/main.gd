@@ -19,6 +19,9 @@ var agents: Array[Node3D] = []
 var agent_phase: Array[float] = []
 
 func _ready() -> void:
+	Engine.max_fps = 30
+	var vp := get_viewport()
+	vp.scaling_3d_scale = 0.75
 	_build_environment()
 	_build_floor()
 	_build_office()
@@ -74,9 +77,6 @@ func _build_environment() -> void:
 	e.ambient_light_color = Color(0.35, 0.4, 0.55)
 	e.ambient_light_energy = 0.5
 	e.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	e.glow_enabled = true
-	e.glow_intensity = 0.4
-	e.glow_bloom = 0.1
 	env.environment = e
 	add_child(env)
 
@@ -85,7 +85,7 @@ func _build_environment() -> void:
 	sun.light_color = Color(1.0, 0.85, 0.7)
 	sun.light_energy = 0.7
 	sun.rotation_degrees = Vector3(-55, -30, 0)
-	sun.shadow_enabled = true
+	sun.shadow_enabled = false
 	add_child(sun)
 
 	# cool fill from opposite side
@@ -142,13 +142,9 @@ func _build_desk(p: Vector3) -> void:
 	_box(self, Vector3(0.65, 0.45, 0.06), p + Vector3(-0.4, 1.05, -0.28),
 		Color(0.03, 0.04, 0.06), SCREEN_COL, 1.6)
 	_box(self, Vector3(0.08, 0.3, 0.08), p + Vector3(-0.4, 0.85, -0.28), SERVER_COL)
-	# warm desk lamp glow point
-	var lamp := OmniLight3D.new()
-	lamp.light_color = Color(1.0, 0.75, 0.45)
-	lamp.light_energy = 0.55
-	lamp.omni_range = 3.5
-	lamp.position = p + Vector3(0.7, 1.3, 0.2)
-	add_child(lamp)
+	# warm desk lamp — emissive only, no OmniLight (too expensive on mobile GL)
+	_box(self, Vector3(0.16, 0.16, 0.16), p + Vector3(0.7, 1.32, 0.2),
+		Color(0.2, 0.12, 0.05), Color(1.0, 0.75, 0.45), 2.5)
 
 func _build_server_rack(p: Vector3) -> void:
 	_box(self, Vector3(0.9, 2.0, 0.7), p + Vector3(0, 1.0, 0), SERVER_COL)
