@@ -171,7 +171,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
         // fullscreen office: no scaffold bars, everything overlays the map
         Box(Modifier.fillMaxSize().background(NexusColors.Background)) {
             if (mode3d) {
-                GodotOfficeView(Modifier.fillMaxSize())
+                GodotOfficeView(Modifier.fillMaxSize(), ovm)
             } else {
                 OfficeMapView(
                     office = office, actors = actors,
@@ -242,7 +242,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 if (mode3d) {
-                    GodotOfficeView(Modifier.fillMaxSize())
+                    GodotOfficeView(Modifier.fillMaxSize(), ovm)
                 } else {
                     OfficeMapView(
                         office = office, actors = actors,
@@ -461,9 +461,13 @@ private val MAP_H = ObliqueArt.MAP_H
  *  the Compose tree. The engine renders the 3D office diorama; the 2D
  *  OfficeMapView stays available via the "3D" top-bar toggle. */
 @Composable
-private fun GodotOfficeView(modifier: Modifier = Modifier) {
+private fun GodotOfficeView(modifier: Modifier = Modifier, ovm: OfficeViewModel) {
     val activity = LocalContext.current as? androidx.fragment.app.FragmentActivity
     val containerId = remember { android.view.View.generateViewId() }
+    DisposableEffect(ovm) {
+        ovm.godotActive = true
+        onDispose { ovm.godotActive = false }
+    }
     androidx.compose.ui.viewinterop.AndroidView(
         factory = { c ->
             androidx.fragment.app.FragmentContainerView(c).apply { id = containerId }

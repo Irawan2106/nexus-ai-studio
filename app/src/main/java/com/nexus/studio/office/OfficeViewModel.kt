@@ -180,6 +180,11 @@ class OfficeViewModel(app: Application) : AndroidViewModel(app) {
     private var lastEventTime = 0L
     var officeVisible = false   // set by the screen; gates SFX
 
+    /** True while the 3D (Godot) office view is composed — gates the
+     *  office_state.json snapshot the embedded engine polls. */
+    var godotActive = false
+    private var godotTick = 0
+
     init {
         viewModelScope.launch {
             combine(
@@ -886,6 +891,41 @@ $discussion"""
             }
         }
         _actors.value = cur
+        if (godotActive && ++godotTick % 3 == 0) exportGodotState(cur)
+    }
+
+    /** Snapshot of live actors for the embedded Godot office. Written to
+     *  filesDir/office_state.json (atomically) at ~8 Hz while the 3D view
+     *  is on screen; the engine polls user://office_state.json. */
+    private fun exportGodotState(cur: Map<Long, ActorState>) {
+        try {
+            val st = _office.value
+            val arr = com.google.gson.JsonArray()
+            for (oa in st.agents) {
+                val a = cur[oa.agent.id] ?: continue
+                arr.add(com.google.gson.JsonObject().apply {
+                    addProperty("id", oa.agent.id)
+                    addProperty("name", oa.agent.name)
+                    addProperty("status", oa.status.name)
+                    addProperty("act", a.act.name)
+                    addProperty("x", a.x.toDouble())
+                    addProperty("y", a.y.toDouble())
+                    addProperty("dir", a.dir)
+                    addProperty("sit", a.sit)
+                    addProperty("moving", a.moving)
+                    addProperty("perch", a.perchUntil > System.currentTimeMillis())
+                    addProperty("talk", discussLines.containsKey(oa.agent.id))
+                })
+            }
+            val root = com.google.gson.JsonObject().apply {
+                addProperty("t", System.currentTimeMillis())
+                add("agents", arr)
+            }
+            val dir = getApplication<Application>().filesDir
+            val tmp = java.io.File(dir, "office_state.json.tmp")
+            tmp.writeText(root.toString())
+            tmp.renameTo(java.io.File(dir, "office_state.json"))
+        } catch (_: Exception) { }
     }
 
     /** Where an agent should be for its current office status. */
