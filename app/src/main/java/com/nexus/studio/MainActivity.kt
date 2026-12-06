@@ -3,10 +3,6 @@ package com.nexus.studio
 import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.fragment.app.FragmentActivity
-import org.godotengine.godot.Godot
-import org.godotengine.godot.GodotHost
-import org.godotengine.godot.GodotFragment
-import org.godotengine.godot.plugin.GodotPlugin
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.background
@@ -71,24 +67,12 @@ import com.nexus.studio.ui.ProjectsScreen
 import com.nexus.studio.ui.SettingsScreen
 import com.nexus.studio.ui.TasksScreen
 
-class MainActivity : FragmentActivity(), GodotHost {
-
-    /** The GodotFragment currently hosted by the office 3D view, if any. */
-    internal var godotFragment: GodotFragment? = null
+class MainActivity : FragmentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent { NexusTheme { NexusRoot() } }
     }
-
-    override fun getActivity() = this
-
-    override fun getGodot(): Godot? = godotFragment?.godot
-
-    override fun getHostPlugins(godot: Godot): Set<GodotPlugin> = emptySet()
-
-    override fun getCommandLine(): MutableList<String> =
-        mutableListOf("--main-pack", "res://data.pck")
 }
 
 private data class Dest(val route: String, val label: String, val icon: ImageVector)

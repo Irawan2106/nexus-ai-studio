@@ -33,20 +33,6 @@ jobs:
         run: |
           echo "$KS" | base64 -d > app/debug.keystore
 
-      - name: Install Godot + export templates
-        run: |
-          GODOT_VER=4.7.2-stable
-          curl -sL -o /tmp/godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VER}/Godot_v${GODOT_VER}_linux.x86_64.zip"
-          unzip -q /tmp/godot.zip -d /opt
-          GODOT_BIN="/opt/Godot_v${GODOT_VER}_linux.x86_64"
-          chmod +x "$GODOT_BIN"
-          curl -sL -o /tmp/templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VER}/Godot_v${GODOT_VER}_export_templates.tpz"
-          TPL_DIR="$HOME/.local/share/godot/export_templates/${GODOT_VER/-/.}"
-          mkdir -p "$TPL_DIR"
-          unzip -q /tmp/templates.tpz -d /tmp/tpl
-          cp -r /tmp/tpl/templates/* "$TPL_DIR/"
-          echo "GODOT_BIN=$GODOT_BIN" >> "$GITHUB_ENV"
-
       - name: Build debug APK
         run: gradle assembleDebug --no-daemon
 

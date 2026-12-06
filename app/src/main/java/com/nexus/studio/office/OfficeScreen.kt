@@ -37,7 +37,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.ViewInAr
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -156,7 +155,6 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     var showTasks by remember { mutableStateOf(true) }
     var showSettings by remember { mutableStateOf(false) }
     var showCommand by remember { mutableStateOf(false) }
-    var mode3d by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<OfficeAgent?>(null) }
     var inspect by remember { mutableStateOf<InspectTarget?>(null) }
     var detailTask by remember { mutableStateOf<AgentTask?>(null) }
@@ -170,30 +168,26 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     if (isLandscape) {
         // fullscreen office: no scaffold bars, everything overlays the map
         Box(Modifier.fillMaxSize().background(NexusColors.Background)) {
-            if (mode3d) {
-                GodotOfficeView(Modifier.fillMaxSize(), ovm)
-            } else {
-                OfficeMapView(
-                    office = office, actors = actors,
-                    showLabels = ovm.showLabels,
-                    showRoomLabels = ovm.showRoomLabels,
-                    reducedMotion = ovm.reducedMotion || !ovm.animations,
-                    perfMode = ovm.perfMode, initialZoom = ovm.zoom,
-                    tickMs = ovm.tickIntervalMs, discussions = ovm.discussLines,
-                    planTitle = executing?.let { planTitleOf(it, office) },
-                    planRows = planRows,
-                    emotes = emotes,
-                    apkAlert = apkAlerts.size,
-                    // keep the map canvas below the floating top bar so
-                    // pinch-zoom/pan can never slide content under it
-                    controlsLift = if (showTasks) 120.dp else 10.dp,
-                    focusAgentId = selected?.agent?.id,
-                    focusRoomId = (inspect as? InspectTarget.Room)?.room?.id,
-                    onAgentClick = { oa -> selected = oa },
-                    onInspect = { t -> inspect = t },
-                    modifier = Modifier.fillMaxSize().padding(top = 58.dp),
-                )
-            }
+            OfficeMapView(
+                office = office, actors = actors,
+                showLabels = ovm.showLabels,
+                showRoomLabels = ovm.showRoomLabels,
+                reducedMotion = ovm.reducedMotion || !ovm.animations,
+                perfMode = ovm.perfMode, initialZoom = ovm.zoom,
+                tickMs = ovm.tickIntervalMs, discussions = ovm.discussLines,
+                planTitle = executing?.let { planTitleOf(it, office) },
+                planRows = planRows,
+                emotes = emotes,
+                apkAlert = apkAlerts.size,
+                // keep the map canvas below the floating top bar so
+                // pinch-zoom/pan can never slide content under it
+                controlsLift = if (showTasks) 120.dp else 10.dp,
+                focusAgentId = selected?.agent?.id,
+                focusRoomId = (inspect as? InspectTarget.Room)?.room?.id,
+                onAgentClick = { oa -> selected = oa },
+                onInspect = { t -> inspect = t },
+                modifier = Modifier.fillMaxSize().padding(top = 58.dp),
+            )
             OfficeTopBar(
                 office = office,
                 showFeed = showFeed, showTasks = showTasks,
@@ -202,7 +196,6 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                 onCommand = { showCommand = true },
                 onSettings = { showSettings = true },
                 onHome = { nav.navigate("dashboard") },
-                mode3d = mode3d, onToggle3d = { mode3d = !mode3d },
                 onNavigate = { r -> nav.navigate(r) },
                 floating = true,
             )
@@ -236,32 +229,27 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                 onToggleTasks = { showTasks = !showTasks },
                 onCommand = { showCommand = true },
                 onSettings = { showSettings = true },
-                mode3d = mode3d, onToggle3d = { mode3d = !mode3d },
                 onNavigate = { r -> nav.navigate(r) },
             )
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                if (mode3d) {
-                    GodotOfficeView(Modifier.fillMaxSize(), ovm)
-                } else {
-                    OfficeMapView(
-                        office = office, actors = actors,
-                        showLabels = ovm.showLabels,
-                        showRoomLabels = ovm.showRoomLabels,
-                        reducedMotion = ovm.reducedMotion || !ovm.animations,
-                        perfMode = ovm.perfMode, initialZoom = ovm.zoom,
-                        tickMs = ovm.tickIntervalMs, discussions = ovm.discussLines,
-                        planTitle = executing?.let { planTitleOf(it, office) },
-                        planRows = planRows,
-                        emotes = emotes,
-                        apkAlert = apkAlerts.size,
-                        focusAgentId = selected?.agent?.id,
-                        focusRoomId = (inspect as? InspectTarget.Room)?.room?.id,
-                        onAgentClick = { oa -> selected = oa },
-                        onInspect = { t -> inspect = t },
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
+                OfficeMapView(
+                    office = office, actors = actors,
+                    showLabels = ovm.showLabels,
+                    showRoomLabels = ovm.showRoomLabels,
+                    reducedMotion = ovm.reducedMotion || !ovm.animations,
+                    perfMode = ovm.perfMode, initialZoom = ovm.zoom,
+                    tickMs = ovm.tickIntervalMs, discussions = ovm.discussLines,
+                    planTitle = executing?.let { planTitleOf(it, office) },
+                    planRows = planRows,
+                    emotes = emotes,
+                    apkAlert = apkAlerts.size,
+                    focusAgentId = selected?.agent?.id,
+                    focusRoomId = (inspect as? InspectTarget.Room)?.room?.id,
+                    onAgentClick = { oa -> selected = oa },
+                    onInspect = { t -> inspect = t },
+                    modifier = Modifier.fillMaxSize(),
+                )
                 // right activity panel: compact card by default, tap to expand
                 if (showFeed) {
                     if (feedOpen) {
@@ -390,7 +378,6 @@ private fun OfficeTopBar(
     onToggleFeed: () -> Unit, onToggleTasks: () -> Unit,
     onCommand: () -> Unit, onSettings: () -> Unit,
     onHome: (() -> Unit)? = null, floating: Boolean = false,
-    mode3d: Boolean = false, onToggle3d: (() -> Unit)? = null,
     onNavigate: ((String) -> Unit)? = null,
 ) {
     Column(
@@ -430,10 +417,6 @@ private fun OfficeTopBar(
                 }
                 OfficeBarButton(if (showFeed) "Feed ✓" else "Feed", Icons.Default.Forum, onToggleFeed)
                 OfficeBarButton(if (showTasks) "Task ✓" else "Task", Icons.Default.Build, onToggleTasks)
-                if (onToggle3d != null) {
-                    OfficeBarButton(if (mode3d) "3D ✓" else "3D",
-                        Icons.Default.ViewInAr, onToggle3d)
-                }
                 OfficeBarButton("Set", Icons.Default.Settings, onSettings)
             }
         }
@@ -456,44 +439,6 @@ private fun OfficeBarButton(label: String, icon: androidx.compose.ui.graphics.ve
 
 private val MAP_W = ObliqueArt.MAP_W
 private val MAP_H = ObliqueArt.MAP_H
-
-/** Hosts the embedded Godot engine (godot/ project) as a Fragment inside
- *  the Compose tree. The engine renders the 3D office diorama; the 2D
- *  OfficeMapView stays available via the "3D" top-bar toggle. */
-@Composable
-private fun GodotOfficeView(modifier: Modifier = Modifier, ovm: OfficeViewModel) {
-    val activity = LocalContext.current as? androidx.fragment.app.FragmentActivity
-    val containerId = remember { android.view.View.generateViewId() }
-    DisposableEffect(ovm) {
-        ovm.godotActive = true
-        onDispose { ovm.godotActive = false }
-    }
-    androidx.compose.ui.viewinterop.AndroidView(
-        factory = { c ->
-            androidx.fragment.app.FragmentContainerView(c).apply { id = containerId }
-        },
-        modifier = modifier,
-    )
-    DisposableEffect(activity, containerId) {
-        val fm = activity?.supportFragmentManager
-        val id = containerId
-        if (fm != null && id != 0 && fm.findFragmentById(id) == null) {
-            fm.beginTransaction()
-                .replace(id, org.godotengine.godot.GodotFragment().also { f ->
-                    (activity as? com.nexus.studio.MainActivity)?.godotFragment = f
-                })
-                .commitNowAllowingStateLoss()
-        }
-        onDispose {
-            if (fm != null && id != 0) {
-                fm.findFragmentById(id)?.let {
-                    fm.beginTransaction().remove(it).commitNowAllowingStateLoss()
-                }
-                (activity as? com.nexus.studio.MainActivity)?.godotFragment = null
-            }
-        }
-    }
-}
 
 @Composable
 private fun OfficeMapView(
