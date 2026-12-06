@@ -206,6 +206,8 @@ object IsoArt {
 
     private val VOID_A = argb(13, 17, 26)
     private val VOID_B = argb(10, 13, 20)
+    private val CORRIDOR_FLOOR = 0xFF0C1322.toInt()
+    private val CORRIDOR_ALT = 0xFF101A2E.toInt()
 
     private fun materialOf(roomId: String): String = when (roomId) {
         "garden" -> "grass"
@@ -465,7 +467,7 @@ object IsoArt {
             if (f.kind == OfficeMap.FurnKind.RUG || f.kind == OfficeMap.FurnKind.NEON) continue
             val (img, org) = furnitureBitmap(f)
             c.drawBitmap(img.asAndroidBitmap(),
-                org.first.toInt(), org.second.toInt(), null)
+                org.x, org.y, null)
         }
         return bmp.asImageBitmap()
     }
