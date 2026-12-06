@@ -29,7 +29,7 @@
             android:foregroundServiceType="dataSync" />
 
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name=".NexusFileProvider"
             android:authorities="com.nexus.studio.fileprovider"
             android:exported="false"
             android:grantUriPermissions="true">
