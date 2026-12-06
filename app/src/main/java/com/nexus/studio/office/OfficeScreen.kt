@@ -202,14 +202,18 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
             modifier = Modifier.align(Alignment.TopCenter),
         )
         if (showFeed) {
+            // start below the top bar — fillMaxHeight from the very top
+            // covered the toolbar buttons
+            val feedTop = if (isLandscape) 60.dp else 62.dp
             if (feedOpen) {
                 OfficeSidePanel(office, messages,
                     Modifier.align(Alignment.TopEnd).fillMaxHeight()
-                        .width(250.dp).padding(8.dp),
+                        .padding(top = feedTop, end = 8.dp, bottom = 8.dp)
+                        .width(250.dp),
                     onCollapse = { feedOpen = false })
             } else {
                 FeedPeekCard(office.events.firstOrNull(),
-                    Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    Modifier.align(Alignment.TopEnd).padding(top = feedTop, end = 8.dp),
                     onExpand = { feedOpen = true })
             }
         }

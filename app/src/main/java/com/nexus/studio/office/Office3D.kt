@@ -1,12 +1,16 @@
 package com.nexus.studio.office
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color as GColor
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.util.LruCache
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -95,10 +99,6 @@ private class LiveScreen(
     var hash: Long = Long.MIN_VALUE,
 )
 
-private val SEATED_POSES = setOf(
-    AnimeChar.Pose.SIT, AnimeChar.Pose.MEET, AnimeChar.Pose.SLEEP,
-    AnimeChar.Pose.GAME, AnimeChar.Pose.TYPE)
-
 private class AgentSprite(
     val id: Long,
     val sprite: ImageNode,
@@ -106,11 +106,56 @@ private class AgentSprite(
     val label: ImageNode,
     val bubble: ImageNode,
     var lastBitmap: Bitmap? = null,
-    var lastPose: AnimeChar.Pose? = null,
+    var lastFrameKey: Int = Int.MIN_VALUE,
     var lastLabelHash: Long = Long.MIN_VALUE,
     var lastBubbleHash: Long = Long.MIN_VALUE,
     var statusColor: Int = 0,
 )
+
+/** Kenney chibi spritesheet — the same sheet the 2D office uses.
+ *  384x1728: 4 direction columns x (6 chars x 3 anim rows) of 96px cells.
+ *  Rows per char: 0=idle, 1=walkA, 2=walkB. */
+private object KenneyChar {
+    private const val CELL = 96
+    private var sheetBmp: Bitmap? = null
+    private val cache = object : LruCache<String, Bitmap>((16 * 1024 * 1024).toInt()) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount
+    }
+
+    fun ensure(context: Context) {
+        if (sheetBmp != null) return
+        sheetBmp = context.assets.open("kenney_chars.png").use {
+            BitmapFactory.decodeStream(it)
+        }
+    }
+
+    /** Cell bitmap for character [ci], facing column [col], anim [row].
+     *  [gray] renders the OFFLINE desaturated variant (cached separately). */
+    fun bitmap(ci: Int, col: Int, row: Int, gray: Boolean): Bitmap? {
+        val s = sheetBmp ?: return null
+        val key = "$ci|$col|$row|$gray"
+        cache.get(key)?.let { return it }
+        val cell = Bitmap.createBitmap(
+            s, col * CELL, (ci * 3 + row) * CELL, CELL, CELL)
+        val out = if (gray) gray(cell) else cell
+        cache.put(key, out)
+        return out
+    }
+
+    private fun gray(src: Bitmap): Bitmap {
+        val out = Bitmap.createBitmap(src.width, src.height, src.config)
+        val c = Canvas(out)
+        val p = Paint().apply {
+            colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+                0.299f, 0.587f, 0.114f, 0f, 0f,
+                0.299f, 0.587f, 0.114f, 0f, 0f,
+                0.299f, 0.587f, 0.114f, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f)))
+        }
+        c.drawBitmap(src, 0f, 0f, p)
+        return out
+    }
+}
 
 /** Everything the per-frame callbacks read — plain vars updated on recomposition. */
 private class LiveState {
@@ -150,6 +195,8 @@ fun Office3DView(
     onInspect: (InspectTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    remember { KenneyChar.ensure(context) }
     val engine = rememberEngine()
     val materialLoader = rememberMaterialLoader(engine)
     val environmentLoader = rememberEnvironmentLoader(engine)
@@ -354,13 +401,17 @@ private fun createAgentSprite(
 ): AgentSprite {
     val arch = oa.archetype
     val id = oa.agent.id
-    // sprite: ~1.15m wide, ~1.5m tall standing — big enough to read at
-    // office-camera distance
-    val firstBmp = AnimeChar.bitmap(arch, id, AnimeChar.Pose.STAND)
+    // sprite: Kenney chibi cell on a billboard — same art as the 2D office.
+    // The 96px cell maps to a square quad; the character occupies ~75% of
+    // the cell height so ~1.0m of the 1.3m quad is the body.
+    val ci = ObliqueArt.charIndex(arch, id)
+    val firstBmp = KenneyChar.bitmap(ci, ObliqueArt.agentCol(0), 0,
+        oa.status == OfficeStatus.OFFLINE)
+        ?: AnimeChar.bitmap(arch, id, AnimeChar.Pose.STAND)
     val sprite = ImageNode(
         materialLoader = materialLoader,
         bitmap = firstBmp,
-        size = Size(1.15f, 1.5f, 0f),
+        size = Size(1.3f, 1.3f, 0f),
     ).apply {
         name = "agent:$id"
         isHittable = true
@@ -400,7 +451,7 @@ private fun createAgentSprite(
         position = Position(0f, 2.1f, 0f)
     }
     return AgentSprite(id, sprite, shadow, label, bubble,
-        lastBitmap = firstBmp, lastPose = AnimeChar.Pose.STAND)
+        lastBitmap = firstBmp)
 }
 
 /** World z for a seated agent: if it sits at the south side of a desk or
@@ -430,32 +481,32 @@ private fun updateAgentFrame(s: AgentSprite, live: LiveState, now: Long) {
     val rx = a.fx + (a.x - a.fx) * t
     val ry = a.fy + (a.y - a.fy) * t
 
-    // pose → sprite bitmap
+    // pose → Kenney sheet cell: walk frames cycle, everything else idles.
+    // Direction column comes from the actor's facing so walking agents show
+    // the matching side/front/back view.
     val op = pickPose(oa, a, now, live.reducedMotion, live.discussions)
-    var pose = AnimeChar.poseOf(op)
-    // standing busy agents would otherwise reuse the neutral idle frame —
-    // give them a work pose keyed off the real office status (pickPose only
-    // emits TYPE_* when the actor is flagged seated)
-    if (pose == AnimeChar.Pose.STAND && !a.moving && oa.status.isBusy) {
-        val alt = !live.reducedMotion && (now / 550) % 2 == 0L
-        pose = when (oa.status) {
-            OfficeStatus.CODING -> if (alt) AnimeChar.Pose.WORK else AnimeChar.Pose.TYPE
-            OfficeStatus.RESEARCHING -> AnimeChar.Pose.READ
-            else -> if (alt) AnimeChar.Pose.TYPE else AnimeChar.Pose.WORK
-        }
+    val row = when {
+        live.reducedMotion -> 0
+        op == OfficeArt.Pose.WALK_A -> 1
+        op == OfficeArt.Pose.WALK_B -> 2
+        else -> 0
     }
-    val seated = pose in SEATED_POSES
-    if (pose != s.lastPose) {
-        val bmp = AnimeChar.bitmap(oa.archetype, oa.agent.id, pose)
-        if (bmp !== s.lastBitmap) {
-            s.sprite.bitmap = bmp
-            s.lastBitmap = bmp
+    val ci = ObliqueArt.charIndex(oa.archetype, oa.agent.id)
+    val col = ObliqueArt.agentCol(a.dir)
+    val gray = oa.status == OfficeStatus.OFFLINE
+    val frameKey = ci * 1000 + col * 100 + row * 10 + (if (gray) 1 else 0)
+    if (frameKey != s.lastFrameKey) {
+        KenneyChar.bitmap(ci, col, row, gray)?.let { bmp ->
+            if (bmp !== s.lastBitmap) {
+                s.sprite.bitmap = bmp
+                s.lastBitmap = bmp
+            }
         }
-        // no y-squash: the SIT/SLEEP bitmaps already draw folded legs —
-        // scaling the whole quad flattened heads and bodies ("gepeng")
-        s.sprite.scale = Float3(1f, 1f, 1f)
-        s.lastPose = pose
+        s.lastFrameKey = frameKey
     }
+    // desk tuck for actors flagged sitting — Kenney has no sit frames, so
+    // they stand behind the desk (same as the 2D office)
+    val seated = a.sit
 
     // per-frame life: the pose bitmaps only swap on state changes, so add
     // procedural motion or every idle/sitting agent looks frozen
@@ -474,7 +525,7 @@ private fun updateAgentFrame(s: AgentSprite, live: LiveState, now: Long) {
     }
     // plane is centered on its node — lift so feet rest on the floor;
     // seated sprites sit lower so shoes/shins meet the floor/seat plane
-    val planeH = if (seated) 1.1f else 1.5f
+    val planeH = if (seated) 1.2f else 1.3f
     val centerY = (if (a.sit || seated) 0.12f else 0.02f) + planeH * 0.46f + dy
     // seated at a desk/table: tuck the sprite just behind the furniture's
     // front face so the desktop occludes the legs — the 3D equivalent of
