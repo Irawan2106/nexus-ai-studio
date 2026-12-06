@@ -51,3 +51,24 @@ TODO next slice (fix together when user sends prompt):
   archetype but no per-agent color coding yet.
 - Prompt 4.1 §12 still owes: close-up sprite screenshots, 4-dir walk
   frames capture, per-room verification shots.
+
+## Feature backlog (user-requested ideas, NOT started)
+
+- **PR review agent** — agent reads PR diff via GitHub API, posts review
+  comments (bugs, style, missing tests), optional approve/merge.
+- **Issue → Task pipeline** — turn GitHub issues into task board items,
+  agent executes, opens PR back.
+- **Release pipeline** — tag repo → auto build → GitHub Release +
+  generated changelog.
+- **Repo doctor** — scan repo for outdated deps, TODO/FIXME, test
+  coverage gaps, security warnings → feed into task board.
+- **Agent scheduler/cron** — recurring tasks (e.g. "check Dependabot
+  every morning", "summarize last night's commits").
+- **Multi-agent channel** — several agents debate/collaborate in one
+  channel (overlaps slice 5 Communication Hub — pending user go).
+- **Observer deep-dive** — live tool-call streaming, token usage,
+  cost per agent on the Observer screen.
+- **Home-screen widget** — office/agent status in omalauncher widget.
+- **Tap-agent-to-chat** — talk to office agents directly from the map
+  without opening the Agents screen.
+- Slice 5 (Communication Hub + shared memory) still pending user go.
