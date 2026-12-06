@@ -162,31 +162,38 @@ object ObliqueArt {
                 c.rectArt(X + 3 + (h2(x, y, 92) % 9), Y + 3 + (h2(x, y, 93) % 9),
                     1.4f, 1.4f, accent)
         } else {
-            // glossy black/white ceramic checker — base `col` is repurposed
-            // as the light/dark phase so rooms still read as distinct zones
-            val light = (x + y + ((x / 8 + y / 8) % 2)) % 2 == 0
-            val body = if (light) CERAMIC_W else CERAMIC_B
-            c.rectArt(X, Y, ART.toFloat(), ART.toFloat(), body)
-            // glaze gradient: lit crown top-left, shaded toe bottom-right
-            c.polyArt(floatArrayOf(X, Y, X + ART, Y, X, Y + ART * 0.55f),
-                if (light) Color.argb(70, 255, 255, 255)
-                else Color.argb(80, 6, 8, 14))
-            paint.color = if (light) argb(210, 210, 220) else argb(52, 56, 70)
-            paint.alpha = 90; paint.style = Paint.Style.FILL
-            c.drawRect(X, Y + ART * 0.45f, X + ART, Y + ART, paint)
-            paint.alpha = 255
-            // specular streak — the "glossy" sell
-            val sx = X + 3 + (h2(x, y, 61) % 6)
-            c.lineArt(sx, Y + 2.5f, sx + 5f, Y + 2.5f,
-                if (light) argb(255, 255, 255) else argb(150, 160, 190), 1.2f)
-            // grout joints
-            paint.color = argb(30, 32, 42); paint.style = Paint.Style.STROKE
+            // warm wood planks — horizontal boards with staggered butt
+            // joints, grain streaks and a soft varnish sheen
+            val band = y / 4                       // one plank row = 4 tiles
+            val tone = if (band % 2 == 0) WOOD_A else WOOD_B
+            c.rectArt(X, Y, ART.toFloat(), ART.toFloat(), tone)
+            // grain: two faint streaks per tile, stable per tile
+            val gx = X + 2 + (h2(x, y, 61) % 10)
+            c.lineArt(gx, Y + 1f, gx + (h2(x, y, 62) % 6), Y + ART - 2f,
+                shade(tone, 0.68f), 0.8f)
+            val gx2 = X + 3 + (h2(x, y, 63) % 9)
+            c.lineArt(gx2, Y + 2f, gx2 - 3, Y + ART - 1f,
+                shade(tone, 0.85f), 0.8f)
+            // occasional knot
+            if (h2(x, y, 71) % 23 == 0)
+                c.ovalArt(X + 4, Y + 5, X + 9, Y + 10, shade(tone, 0.55f))
+            // varnish sheen — soft light crown top-left, shade toe bottom-right
+            c.polyArt(floatArrayOf(X, Y, X + ART, Y, X, Y + ART * 0.5f),
+                Color.argb(46, 255, 236, 200))
+            paint.color = Color.argb(60, 30, 16, 6)
+            paint.style = Paint.Style.FILL
+            c.drawRect(X, Y + ART * 0.55f, X + ART, Y + ART, paint)
+            val sx = X + 3 + (h2(x, y, 64) % 6)
+            c.lineArt(sx, Y + 2.5f, sx + 4f, Y + 2.5f,
+                Color.argb(120, 255, 240, 210), 1f)
+            // seams: horizontal board edge every 4 tiles + staggered
+            // vertical butt joints (period 8 tiles, offset per band)
+            paint.color = WOOD_SEAM; paint.style = Paint.Style.STROKE
             paint.strokeWidth = 1f
-            c.drawRect(X + 0.5f, Y + 0.5f, X + ART - 0.5f, Y + ART - 0.5f, paint)
-            // occasional glaze smudge keeps it from looking CG-flat
-            if (h2(x, y, 71) % 9 == 0)
-                c.ovalArt(X + 4, Y + 5, X + 11, Y + 12,
-                    if (light) argb(190, 190, 205) else argb(40, 44, 58))
+            if (y % 4 == 0)
+                c.drawRect(X + 0.5f, Y + 0.5f, X + ART - 0.5f, Y + 1.5f, paint)
+            if (x % 8 == (band * 3 + 1) % 8)
+                c.drawRect(X + 0.5f, Y + 0.5f, X + 1.5f, Y + ART - 0.5f, paint)
         }
         c.rectArt(X + ART - 2, Y + ART - 2, 1.4f, 1.4f, accent)
     }
@@ -200,8 +207,9 @@ object ObliqueArt {
 
     private val CORRIDOR_FLOOR = argb(0x3E, 0x3A, 0x2E)
     private val CORRIDOR_ALT = argb(0x4C, 0x47, 0x38)
-    private val CERAMIC_W = argb(0xEA, 0xE8, 0xE2)
-    private val CERAMIC_B = argb(0x18, 0x1A, 0x22)
+    private val WOOD_A = argb(0x8A, 0x5C, 0x36)     // honey oak
+    private val WOOD_B = argb(0x76, 0x4E, 0x2C)     // walnut band
+    private val WOOD_SEAM = argb(0x3C, 0x26, 0x14)
 
     private fun isExteriorWall(x: Int, y: Int): Boolean {
         for ((dx, dy) in listOf(0 to -1, 0 to 1, -1 to 0, 1 to 0))
