@@ -86,6 +86,9 @@ class MainActivity : FragmentActivity(), GodotHost {
     override fun getGodot(): Godot? = godotFragment?.godot
 
     override fun getHostPlugins(godot: Godot): Set<GodotPlugin> = emptySet()
+
+    override fun getCommandLine(): MutableList<String> =
+        mutableListOf("--main-pack", "res://data.pck")
 }
 
 private data class Dest(val route: String, val label: String, val icon: ImageVector)
