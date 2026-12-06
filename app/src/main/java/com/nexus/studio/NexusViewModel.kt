@@ -1272,7 +1272,19 @@ class NexusViewModel(app: Application) : AndroidViewModel(app) {
                 outcome.summary.take(4000), task.startedAt, System.currentTimeMillis())
             ev("TASK_COMPLETED", agentId = worker.id, projectId = task.projectId,
                 taskId = taskId, status = "completed", desc = task.title.take(200))
-            maybeAutoBuild(task.projectId)
+            // rebuild-after-autofix must fire here too — the review gate
+            // bypasses the normal completion path in launchTask
+            if (taskId in rebuildAfterTask) {
+                rebuildAfterTask.remove(taskId)
+                val proj = if (task.projectId != 0L) db.projects().byId(task.projectId) else null
+                if (proj != null && proj.repoFullName.isNotBlank()) {
+                    say("Auto-fix selesai — rebuild ${proj.name}")
+                    triggerBuild(proj)
+                    pollBuilds(proj)
+                }
+            } else {
+                maybeAutoBuild(task.projectId)
+            }
         }
         if (supervisor == null) {
             approve()
