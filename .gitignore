@@ -6,3 +6,8 @@ local.properties
 .idea/
 app/schemas/
 app/debug.keystore
+
+# Godot export artifacts (generated in CI)
+godot/.godot/
+godot/android/
+godot/exportedAARs/

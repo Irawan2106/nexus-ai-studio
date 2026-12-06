@@ -366,7 +366,10 @@ fun HqTimelineTab(vm: NexusViewModel, agents: List<AgentProfile>,
 
 @Composable
 private fun FilterRow(modifier: Modifier, content: @Composable () -> Unit) {
-    Row(modifier.horizontalScroll(rememberScrollState()),
+    // NOTE: callers pass Modifier.horizontalScroll(...) — do NOT add another
+    // scrollable here; nested horizontalScroll gives children infinite width
+    // constraints and crashes the measure pass.
+    Row(modifier,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         content = { content() })
 }

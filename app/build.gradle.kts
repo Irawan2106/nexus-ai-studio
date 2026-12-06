@@ -14,6 +14,13 @@ android {
         versionCode = 4
         // Auto-bump per CI build via GitHub run number; "2.0" for local builds.
         versionName = System.getenv("GITHUB_RUN_NUMBER")?.let { "2.0.$it" } ?: "2.0"
+
+        // Godot projects use hidden asset dirs (.godot/) — don't let aapt
+        // strip them from the APK.
+        aaptOptions {
+            ignoreAssetsPattern =
+                "!.svn:!.git:!.gitignore:!.ds_store:!*.scc:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~"
+        }
     }
 
     signingConfigs {
@@ -77,4 +84,25 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.gson)
     implementation(libs.okhttp)
+
+    // Godot 3D office (embedded engine). The project AARs are exported by
+    // the exportGodotProject task below (CI only — needs GODOT_BIN).
+    implementation(libs.godot.android.lib)
+    implementation(fileTree(dir = "../godot/exportedAARs", include = ["**/*.jar", "**/*.aar"]))
+    implementation(fileTree(dir = "../godot/exportedAARs/aar_deps", include = ["**/*.jar", "**/*.aar"]))
+    implementation(libs.androidx.fragment.ktx)
+    implementation(libs.androidx.core.splashscreen)
 }
+
+// Export the embedded Godot project to AARs. Only runs when GODOT_BIN is
+// set (GitHub Actions installs the headless editor + export templates).
+val godotBin = System.getenv("GODOT_BIN") ?: ""
+tasks.register<Exec>("exportGodotProject") {
+    onlyIf { godotBin.isNotEmpty() }
+    description = "Export godot/ project to Android AARs"
+    workingDir = rootProject.file("godot")
+    executable = godotBin
+    args("--headless", "--export-release", "Android AAR",
+        "exportedAARs/nexus_office.aar")
+}
+tasks.named("preBuild") { dependsOn("exportGodotProject") }
