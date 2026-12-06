@@ -165,110 +165,61 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     val executing = commands.firstOrNull { it.status == "executing" }
     val planRows = executing?.let { planRowsOf(it, office) }.orEmpty()
 
-    if (isLandscape) {
-        // fullscreen office: no scaffold bars, everything overlays the map
-        Box(Modifier.fillMaxSize().background(NexusColors.Background)) {
-            Office3DView(
-                office = office, actors = actors,
-                showLabels = ovm.showLabels,
-                showRoomLabels = ovm.showRoomLabels,
-                reducedMotion = ovm.reducedMotion || !ovm.animations,
-                perfMode = ovm.perfMode, initialZoom = ovm.zoom,
-                tickMs = ovm.tickIntervalMs, discussions = ovm.discussLines,
-                planTitle = executing?.let { planTitleOf(it, office) },
-                planRows = planRows,
-                emotes = emotes,
-                apkAlert = apkAlerts.size,
-                // keep the map canvas below the floating top bar so
-                // pinch-zoom/pan can never slide content under it
-                controlsLift = if (showTasks) 120.dp else 10.dp,
-                focusAgentId = selected?.agent?.id,
-                focusRoomId = (inspect as? InspectTarget.Room)?.room?.id,
-                onAgentClick = { oa -> selected = oa },
-                onInspect = { t -> inspect = t },
-                modifier = Modifier.fillMaxSize().padding(top = 58.dp),
-            )
-            OfficeTopBar(
-                office = office,
-                showFeed = showFeed, showTasks = showTasks,
-                onToggleFeed = { showFeed = !showFeed },
-                onToggleTasks = { showTasks = !showTasks },
-                onCommand = { showCommand = true },
-                onSettings = { showSettings = true },
-                onHome = { nav.navigate("dashboard") },
-                onNavigate = { r -> nav.navigate(r) },
-                floating = true,
-            )
-            if (showFeed) {
-                if (feedOpen) {
-                    OfficeSidePanel(office, messages,
-                        Modifier.align(Alignment.TopEnd).fillMaxHeight()
-                            .width(250.dp).padding(8.dp),
-                        onCollapse = { feedOpen = false })
-                } else {
-                    FeedPeekCard(office.events.firstOrNull(),
-                        Modifier.align(Alignment.TopEnd).padding(8.dp),
-                        onExpand = { feedOpen = true })
-                }
-            }
-            if (showTasks && office.tasks.any {
-                    it.status != "completed" && it.status != "failed" &&
-                        it.status != "cancelled" }) {
-                OfficeTaskStrip(office.tasks, office.agents,
-                    onTaskClick = { detailTask = it },
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                        .fillMaxWidth())
+    // Single Office3DView call site for BOTH orientations — splitting it
+    // across if/else branches disposes and recreates the whole Filament
+    // scene on every rotation, which crashes inside libfilament-jni.
+    Box(Modifier.fillMaxSize().background(NexusColors.Background)) {
+        Office3DView(
+            office = office, actors = actors,
+            showLabels = ovm.showLabels,
+            showRoomLabels = ovm.showRoomLabels,
+            reducedMotion = ovm.reducedMotion || !ovm.animations,
+            perfMode = ovm.perfMode, initialZoom = ovm.zoom,
+            tickMs = ovm.tickIntervalMs, discussions = ovm.discussLines,
+            planTitle = executing?.let { planTitleOf(it, office) },
+            planRows = planRows,
+            emotes = emotes,
+            apkAlert = apkAlerts.size,
+            focusAgentId = selected?.agent?.id,
+            focusRoomId = (inspect as? InspectTarget.Room)?.room?.id,
+            onAgentClick = { oa -> selected = oa },
+            onInspect = { t -> inspect = t },
+            // keep the map canvas below the top bar so pinch-zoom/pan can
+            // never slide content under it
+            modifier = Modifier.fillMaxSize()
+                .padding(top = if (isLandscape) 58.dp else 54.dp),
+        )
+        OfficeTopBar(
+            office = office,
+            showFeed = showFeed, showTasks = showTasks,
+            onToggleFeed = { showFeed = !showFeed },
+            onToggleTasks = { showTasks = !showTasks },
+            onCommand = { showCommand = true },
+            onSettings = { showSettings = true },
+            onHome = if (isLandscape) ({ nav.navigate("dashboard") }) else null,
+            floating = isLandscape,
+            onNavigate = { r -> nav.navigate(r) },
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+        if (showFeed) {
+            if (feedOpen) {
+                OfficeSidePanel(office, messages,
+                    Modifier.align(Alignment.TopEnd).fillMaxHeight()
+                        .width(250.dp).padding(8.dp),
+                    onCollapse = { feedOpen = false })
+            } else {
+                FeedPeekCard(office.events.firstOrNull(),
+                    Modifier.align(Alignment.TopEnd).padding(8.dp),
+                    onExpand = { feedOpen = true })
             }
         }
-    } else {
-        Column(Modifier.fillMaxSize().background(NexusColors.Background)) {
-            OfficeTopBar(
-                office = office,
-                showFeed = showFeed, showTasks = showTasks,
-                onToggleFeed = { showFeed = !showFeed },
-                onToggleTasks = { showTasks = !showTasks },
-                onCommand = { showCommand = true },
-                onSettings = { showSettings = true },
-                onNavigate = { r -> nav.navigate(r) },
-            )
-
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                Office3DView(
-                    office = office, actors = actors,
-                    showLabels = ovm.showLabels,
-                    showRoomLabels = ovm.showRoomLabels,
-                    reducedMotion = ovm.reducedMotion || !ovm.animations,
-                    perfMode = ovm.perfMode, initialZoom = ovm.zoom,
-                    tickMs = ovm.tickIntervalMs, discussions = ovm.discussLines,
-                    planTitle = executing?.let { planTitleOf(it, office) },
-                    planRows = planRows,
-                    emotes = emotes,
-                    apkAlert = apkAlerts.size,
-                    focusAgentId = selected?.agent?.id,
-                    focusRoomId = (inspect as? InspectTarget.Room)?.room?.id,
-                    onAgentClick = { oa -> selected = oa },
-                    onInspect = { t -> inspect = t },
-                    modifier = Modifier.fillMaxSize(),
-                )
-                // right activity panel: compact card by default, tap to expand
-                if (showFeed) {
-                    if (feedOpen) {
-                        OfficeSidePanel(office, messages,
-                            Modifier.align(Alignment.TopEnd).fillMaxHeight()
-                                .width(250.dp).padding(8.dp),
-                            onCollapse = { feedOpen = false })
-                    } else {
-                        FeedPeekCard(office.events.firstOrNull(),
-                            Modifier.align(Alignment.TopEnd).padding(8.dp),
-                            onExpand = { feedOpen = true })
-                    }
-                }
-            }
-
-            if (showTasks) {
-                OfficeTaskStrip(office.tasks, office.agents,
-                    onTaskClick = { detailTask = it })
-            }
+        if (showTasks && office.tasks.any {
+                it.status != "completed" && it.status != "failed" &&
+                    it.status != "cancelled" }) {
+            OfficeTaskStrip(office.tasks, office.agents,
+                onTaskClick = { detailTask = it },
+                modifier = Modifier.align(Alignment.BottomCenter)
+                    .fillMaxWidth())
         }
     }
 
@@ -379,9 +330,10 @@ private fun OfficeTopBar(
     onCommand: () -> Unit, onSettings: () -> Unit,
     onHome: (() -> Unit)? = null, floating: Boolean = false,
     onNavigate: ((String) -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        Modifier.then(
+        modifier.then(
             if (floating) Modifier.padding(8.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(NexusColors.Surface)

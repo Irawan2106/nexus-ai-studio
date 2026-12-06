@@ -8,7 +8,9 @@ import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.google.android.filament.Engine
@@ -33,7 +35,6 @@ import io.github.sceneview.rememberEngine
 import io.github.sceneview.rememberEnvironmentLoader
 import io.github.sceneview.rememberMaterialLoader
 import io.github.sceneview.rememberModelLoader
-import io.github.sceneview.rememberNodes
 import io.github.sceneview.rememberOnGestureListener
 import io.github.sceneview.rememberScene
 import io.github.sceneview.rememberView
@@ -124,6 +125,7 @@ private class LiveState {
     var tickMs: Int = 120
     var showLabels: Boolean = true
     var cameraPos: Float3 = Float3(0f, 8f, 12f)
+    var dead: Boolean = false
 }
 
 @Composable
@@ -176,8 +178,21 @@ fun Office3DView(
     val built = remember(engine, materialLoader) {
         buildOffice(engine, materialLoader)
     }
-    val childNodes = rememberNodes {
-        addAll(built.nodes)
+    // Plain snapshot list — rememberNodes() auto-destroys nodes on dispose
+    // while their renderables are still in the Filament scene, which panics
+    // inside libfilament-jni ("Invalid texture still bound"). We detach the
+    // entities first, then destroy, in the DisposableEffect below.
+    val childNodes = remember(built) {
+        mutableStateListOf<Node>().apply { addAll(built.nodes) }
+    }
+    val sceneViewHolder = remember { arrayOfNulls<io.github.sceneview.SceneView>(1) }
+    DisposableEffect(Unit) {
+        onDispose {
+            live.dead = true
+            runCatching { sceneViewHolder[0]?.clearChildNodes() }
+            childNodes.forEach { runCatching { it.destroy() } }
+            childNodes.clear()
+        }
     }
 
     // sync agent sprite nodes with the agent roster
@@ -186,8 +201,13 @@ fun Office3DView(
         val stale = built.agentSprites.keys.filter { it !in want }
         for (id in stale) {
             val s = built.agentSprites.remove(id) ?: continue
-            childNodes.removeAll(listOf(s.sprite, s.shadow, s.label, s.bubble))
-            listOf(s.sprite, s.shadow, s.label, s.bubble).forEach { runCatching { it.destroy() } }
+            val ns = listOf(s.shadow, s.sprite, s.label, s.bubble)
+            childNodes.removeAll(ns)
+            // detach renderables from the Filament scene BEFORE destroy —
+            // destroying a node whose entity is still in the scene panics
+            // in libfilament-jni on the next commit
+            ns.forEach { runCatching { sceneViewHolder[0]?.removeChildNode(it) } }
+            ns.forEach { runCatching { it.destroy() } }
         }
         for (oa in office.agents) {
             if (built.agentSprites.containsKey(oa.agent.id)) continue
@@ -262,11 +282,14 @@ fun Office3DView(
         cameraManipulator = cameraManipulator,
         onGestureListener = onGestureListener,
         onFrame = { _ ->
-            // frameTimeNanos is uptime-based; actor/pause clocks are epoch ms
-            val t = System.currentTimeMillis()
-            live.cameraPos = cameraNode.worldPosition
-            for (s in built.agentSprites.values.toList()) updateAgentFrame(s, live, t)
+            if (!live.dead) {
+                // frameTimeNanos is uptime-based; actor/pause clocks are epoch ms
+                val t = System.currentTimeMillis()
+                live.cameraPos = cameraNode.worldPosition
+                for (s in built.agentSprites.values.toList()) updateAgentFrame(s, live, t)
+            }
         },
+        onViewCreated = { sceneViewHolder[0] = this },
     )
 }
 
@@ -734,6 +757,7 @@ private fun paintVending(c: Canvas, w: Int, h: Int, live: LiveState, now: Long) 
 
 /** Repaint screens whose data hash changed. */
 private fun repaintScreens(screens: List<LiveScreen>, live: LiveState, now: Long) {
+    if (live.dead) return
     val office = live.office ?: return
     for (s in screens) {
         val sig = when (s.key) {
