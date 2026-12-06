@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -55,7 +56,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -416,21 +416,26 @@ private fun OfficeTopBar(
                 style = MaterialTheme.typography.labelSmall,
                 color = NexusColors.TextSecondary, maxLines = 1,
                 modifier = Modifier.weight(1f))
-            if (onHome != null) {
-                OfficeBarButton("Home", Icons.Default.Dashboard, onHome)
+            // buttons live in their own horizontally-scrollable row — the
+            // bar has more actions than fit on narrow screens, and a plain
+            // Row would clip the trailing ones (Set, 3D) off-screen
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState())) {
+                if (onHome != null) {
+                    OfficeBarButton("Home", Icons.Default.Dashboard, onHome)
+                }
+                OfficeBarButton("Perintah", Icons.Default.Send, onCommand)
+                if (onNavigate != null) {
+                    OfficeBarButton("Board", Icons.Default.Build) { onNavigate("tasks") }
+                    OfficeBarButton("Obs", Icons.Default.Dashboard) { onNavigate("observer") }
+                }
+                OfficeBarButton(if (showFeed) "Feed ✓" else "Feed", Icons.Default.Forum, onToggleFeed)
+                OfficeBarButton(if (showTasks) "Task ✓" else "Task", Icons.Default.Build, onToggleTasks)
+                if (onToggle3d != null) {
+                    OfficeBarButton(if (mode3d) "3D ✓" else "3D",
+                        Icons.Default.ViewInAr, onToggle3d)
+                }
+                OfficeBarButton("Set", Icons.Default.Settings, onSettings)
             }
-            OfficeBarButton("Perintah", Icons.Default.Send, onCommand)
-            if (onNavigate != null) {
-                OfficeBarButton("Board", Icons.Default.Build) { onNavigate("tasks") }
-                OfficeBarButton("Obs", Icons.Default.Dashboard) { onNavigate("observer") }
-            }
-            OfficeBarButton(if (showFeed) "Feed ✓" else "Feed", Icons.Default.Forum, onToggleFeed)
-            OfficeBarButton(if (showTasks) "Task ✓" else "Task", Icons.Default.Build, onToggleTasks)
-            if (onToggle3d != null) {
-                OfficeBarButton(if (mode3d) "3D ✓" else "3D",
-                    Icons.Default.ViewInAr, onToggle3d)
-            }
-            OfficeBarButton("Set", Icons.Default.Settings, onSettings)
         }
         if (!floating) HorizontalDivider(color = NexusColors.Border, thickness = 1.dp)
     }
@@ -458,16 +463,14 @@ private val MAP_H = ObliqueArt.MAP_H
 @Composable
 private fun GodotOfficeView(modifier: Modifier = Modifier) {
     val activity = LocalContext.current as? androidx.fragment.app.FragmentActivity
-    var containerId by remember { mutableIntStateOf(0) }
+    val containerId = remember { android.view.View.generateViewId() }
     androidx.compose.ui.viewinterop.AndroidView(
         factory = { c ->
-            androidx.fragment.app.FragmentContainerView(c).apply {
-                id = android.view.View.generateViewId().also { containerId = it }
-            }
+            androidx.fragment.app.FragmentContainerView(c).apply { id = containerId }
         },
         modifier = modifier,
     )
-    androidx.compose.runtime.DisposableEffect(activity, containerId) {
+    DisposableEffect(activity, containerId) {
         val fm = activity?.supportFragmentManager
         val id = containerId
         if (fm != null && id != 0 && fm.findFragmentById(id) == null) {
