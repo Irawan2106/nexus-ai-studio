@@ -143,7 +143,8 @@ private object KenneyChar {
     }
 
     private fun gray(src: Bitmap): Bitmap {
-        val out = Bitmap.createBitmap(src.width, src.height, src.config)
+        val out = Bitmap.createBitmap(src.width, src.height,
+            src.config ?: Bitmap.Config.ARGB_8888)
         val c = Canvas(out)
         val p = Paint().apply {
             colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
