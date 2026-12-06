@@ -906,6 +906,27 @@ private fun DrawScope.drawAgents(
             // soft contact shadow grounds the sprite on the floor
             drawOval(color = Color.Black.copy(alpha = 0.35f * it.alpha),
                 topLeft = Offset(it.fx - 15f, it.fy - 5f), size = Size(30f, 7f))
+            // status-tinted glow pool under the agent — night-ops light
+            val glow = when (it.oa.status) {
+                OfficeStatus.WORKING, OfficeStatus.CODING -> Color(0xFF38D6FF)
+                OfficeStatus.THINKING, OfficeStatus.PLANNING,
+                OfficeStatus.RECEIVING_TASK, OfficeStatus.RESEARCHING -> Color(0xFF7DA2FF)
+                OfficeStatus.COMPLETED -> Color(0xFF3DDC97)
+                OfficeStatus.FAILED -> Color(0xFFFF6B7A)
+                OfficeStatus.WAITING_FOR_APPROVAL, OfficeStatus.REVIEWING,
+                OfficeStatus.COMMUNICATING -> Color(0xFFB18CFF)
+                else -> Color(0xFFFFC478)
+            }
+            if (it.oa.status != OfficeStatus.OFFLINE) {
+                val gr = 40f
+                drawOval(
+                    brush = Brush.radialGradient(
+                        colors = listOf(glow.copy(alpha = 0.30f * it.alpha),
+                            Color.Transparent),
+                        center = Offset(it.fx, it.fy - 8f), radius = gr),
+                    topLeft = Offset(it.fx - gr, it.fy - 8f - gr * 0.55f),
+                    size = Size(gr * 2f, gr * 1.1f))
+            }
             val row = ObliqueArt.agentRow(it.pose, now, reducedMotion)
             val col = ObliqueArt.agentCol(it.a.dir)
             val ci = ObliqueArt.charIndex(it.oa.archetype, it.oa.agent.id)

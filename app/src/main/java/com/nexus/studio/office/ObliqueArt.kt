@@ -3,9 +3,13 @@ package com.nexus.studio.office
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.asAndroidBitmap
@@ -79,8 +83,8 @@ object ObliqueArt {
     // materials
     // ------------------------------------------------------------------
 
-    private val VOID_GRASS1 = argb(54, 88, 50)
-    private val VOID_GRASS2 = argb(46, 78, 44)
+    private val VOID_GRASS1 = argb(26, 44, 30)
+    private val VOID_GRASS2 = argb(20, 36, 24)
 
     private fun materialOf(roomId: String): String = when (roomId) {
         "garden" -> "grass"
@@ -132,13 +136,13 @@ object ObliqueArt {
                     1.4f, 1.4f, argb(240, 200, 90))
             return
         }
-        if (ch == 'D') {                       // door: wood planks + frame
-            c.rectArt(X, Y, ART.toFloat(), ART.toFloat(), argb(104, 80, 52))
+        if (ch == 'D') {                       // door: dark wood + frame
+            c.rectArt(X, Y, ART.toFloat(), ART.toFloat(), argb(74, 52, 32))
             for (i in 0 until 4)
-                c.lineArt(X + i * 4 + 2, Y, X + i * 4 + 2, Y + ART, argb(84, 62, 40), 1f)
-            c.rectArt(X, Y, 2f, ART.toFloat(), argb(60, 44, 28))
-            c.rectArt(X + ART - 2, Y, 2f, ART.toFloat(), argb(60, 44, 28))
-            c.rectArt(X, Y, ART.toFloat(), 2f, argb(140, 112, 74))
+                c.lineArt(X + i * 4 + 2, Y, X + i * 4 + 2, Y + ART, argb(56, 38, 22), 1f)
+            c.rectArt(X, Y, 2f, ART.toFloat(), argb(38, 26, 16))
+            c.rectArt(X + ART - 2, Y, 2f, ART.toFloat(), argb(38, 26, 16))
+            c.rectArt(X, Y, ART.toFloat(), 2f, argb(104, 76, 46))
             return
         }
         val rid = when (ch) {
@@ -212,9 +216,9 @@ object ObliqueArt {
 
     private val CORRIDOR_FLOOR = argb(0x3E, 0x3A, 0x2E)
     private val CORRIDOR_ALT = argb(0x4C, 0x47, 0x38)
-    private val WOOD_A = argb(0x8A, 0x5C, 0x36)     // honey oak
-    private val WOOD_B = argb(0x76, 0x4E, 0x2C)     // walnut band
-    private val WOOD_SEAM = argb(0x3C, 0x26, 0x14)
+    private val WOOD_A = argb(0x46, 0x32, 0x20)     // dark walnut
+    private val WOOD_B = argb(0x38, 0x26, 0x16)     // near-ebony band
+    private val WOOD_SEAM = argb(0x1E, 0x14, 0x0C)
 
     private fun isExteriorWall(x: Int, y: Int): Boolean {
         for ((dx, dy) in listOf(0 to -1, 0 to 1, -1 to 0, 1 to 0))
@@ -239,28 +243,52 @@ object ObliqueArt {
     private fun drawWall(c: Canvas, x: Int, y: Int) {
         val X = x * ART.toFloat(); val Y = y * ART.toFloat()
         if (isExteriorWall(x, y)) {
-            val roof = argb(172, 150, 118); val face = argb(126, 106, 80)
-            val bot = argb(72, 60, 46); val mortarR = shade(roof, 0.72f)
+            val roof = argb(52, 62, 80); val face = argb(34, 42, 58)
+            val bot = argb(18, 22, 30); val mortarR = shade(roof, 0.72f)
             val mortarF = shade(face, 0.7f)
             // roof cap sits on the row above (wall extrudes upward 1 tile)
             c.rectArt(X, Y - WALL_H, ART.toFloat(), ART.toFloat(), roof)
             brickLines(c, X, Y - WALL_H, X + ART, Y, mortarR, 4f)
             c.rectArt(X, Y - WALL_H, ART.toFloat(), 2f, lit(roof, 0.5f))
+            // cyan edge light along the roof rim — night-ops signature
+            c.rectArt(X, Y - WALL_H, ART.toFloat(), 1.2f, argb(70, 190, 235))
             c.rectArt(X, Y - 2, ART.toFloat(), 2f, shade(roof, 0.8f))
             // south face covers this tile's row
             c.rectArt(X, Y, ART.toFloat(), ART.toFloat(), face)
             brickLines(c, X, Y, X + ART, Y + ART, mortarF, 4f, 2)
             c.rectArt(X, Y, ART.toFloat(), 2f, shade(face, 0.8f))
             c.rectArt(X, Y + ART - 4, ART.toFloat(), 4f, bot)
-            c.rectArt(X, Y + ART - 7, ART.toFloat(), 3f, argb(30, 26, 20))  // AO
+            c.rectArt(X, Y + ART - 7, ART.toFloat(), 3f, argb(8, 10, 14))   // AO
         } else {
-            val curb = argb(188, 172, 146); val face2 = argb(148, 132, 108)
+            val curb = argb(66, 76, 96); val face2 = argb(44, 52, 70)
             c.rectArt(X, Y - CURB_H, ART.toFloat(), ART.toFloat() + CURB_H, curb)
-            c.rectArt(X, Y - CURB_H, ART.toFloat(), 2f, lit(curb, 0.5f))
+            c.rectArt(X, Y - CURB_H, ART.toFloat(), 1.4f, argb(90, 210, 250))
             c.rectArt(X, Y + ART - CURB_H, ART.toFloat(), CURB_H.toFloat(), face2)
             c.rectArt(X, Y + ART - CURB_H, ART.toFloat(), 2f, lit(face2, 0.3f))
-            c.rectArt(X, Y + ART - 4, ART.toFloat(), 4f, argb(96, 84, 66))
+            c.rectArt(X, Y + ART - 4, ART.toFloat(), 4f, argb(20, 24, 32))
         }
+    }
+
+    /** Warm/cool light pools baked into the floor under furniture — the
+     *  night-ops signature. Drawn after floors, before furniture. */
+    private fun drawLightPools(c: Canvas) {
+        val pp = Paint(Paint.ANTI_ALIAS_FLAG)
+        for (f in OfficeMap.furniture) {
+            if (f.kind == OfficeMap.FurnKind.RUG || f.kind == OfficeMap.FurnKind.NEON ||
+                f.kind == OfficeMap.FurnKind.PLANT || f.kind == OfficeMap.FurnKind.TREE ||
+                f.kind == OfficeMap.FurnKind.FOUNTAIN) continue
+            val tech = f.room == "server" || f.room == "display" || f.room == "obs"
+            val mid = if (tech) Color.argb(64, 96, 205, 255)
+                      else Color.argb(58, 255, 182, 92)
+            val cx = (f.x + f.w / 2f) * ART
+            val cy = (f.y + f.h / 2f) * ART
+            val r = maxOf(f.w, f.h) * ART * 0.62f
+            pp.shader = RadialGradient(cx, cy, r,
+                intArrayOf(mid, Color.argb(0, 0, 0, 0)),
+                floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
+            c.drawOval(RectF(cx - r, cy - r * 0.72f, cx + r, cy + r * 0.72f), pp)
+        }
+        pp.shader = null
     }
 
     private fun drawDecal(c: Canvas, f: OfficeMap.Furniture) {
@@ -299,6 +327,7 @@ object ObliqueArt {
             }
             drawFloorTile(c, x, y, ch)
         }
+        drawLightPools(c)
         // floor decals (rugs, neon strips)
         for (f in OfficeMap.furniture)
             if (f.kind == OfficeMap.FurnKind.RUG || f.kind == OfficeMap.FurnKind.NEON)
@@ -329,6 +358,7 @@ object ObliqueArt {
             }
             drawFloorTile(c, x, y, ch)
         }
+        drawLightPools(c)
         for (f in OfficeMap.furniture)
             if (f.kind == OfficeMap.FurnKind.RUG || f.kind == OfficeMap.FurnKind.NEON)
                 drawDecal(c, f)
@@ -365,14 +395,27 @@ object ObliqueArt {
 
     private val furnCache = HashMap<String, ImageBitmap>()
 
+    /** Night-ops grade applied to every furniture sprite: dims toward a
+     *  cool dark slate so emissive details (screens, LEDs, neon) carry
+     *  the scene instead of daylight-bright albedo. */
+    private val nightFilter = Paint().apply {
+        colorFilter = ColorMatrixColorFilter(ColorMatrix(floatArrayOf(
+            0.42f, 0.00f, 0.10f, 0f, 0f,
+            0.40f, 0.02f, 0.12f, 0f, 0f,
+            0.46f, 0.04f, 0.26f, 0f, 0f,
+            0f, 0f, 0f, 1f, 0f)))
+    }
+
     fun furnitureBitmap(f: OfficeMap.Furniture): ImageBitmap {
-        val key = "${f.kind}|${f.w}|${f.h}|${f.variant}|${f.room}"
+        val key = "${f.kind}|${f.w}|${f.h}|${f.variant}|${f.room}|night"
         furnCache[key]?.let { return it }
         val w = f.w * ART; val h = f.h * ART
-        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
-        val c = Canvas(bmp)
-        drawFurniture(c, f.kind, f.w * ART.toFloat(), f.h * ART.toFloat(),
+        val src = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val sc = Canvas(src)
+        drawFurniture(sc, f.kind, f.w * ART.toFloat(), f.h * ART.toFloat(),
             f.variant, f.room)
+        val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        Canvas(bmp).drawBitmap(src, 0f, 0f, nightFilter)
         val img = bmp.asImageBitmap()
         furnCache[key] = img
         return img
