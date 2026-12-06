@@ -705,26 +705,41 @@ private fun paintVending(c: Canvas, w: Int, h: Int, live: LiveState, now: Long) 
 private fun repaintScreens(screens: List<LiveScreen>, live: LiveState, now: Long) {
     val office = live.office ?: return
     for (s in screens) {
-        val h = when (s.key) {
-            "server" -> hashOf(office.builds.map { it.runNumber to it.conclusion },
-                now / 800).hashCode().toLong()
-            "board" -> hashOf(live.planTitle, live.planRows.map { it.title to it.status },
-                office.tasks.map { it.id to it.status }, office.doneCount,
-                office.failCount).hashCode().toLong()
-            "feed", "feed2" -> hashOf(office.events.take(8).map { it.time to it.text },
-                now / 800).hashCode().toLong()
-            "meeting" -> hashOf(live.discussions, live.apkAlert,
-                office.agents.map { it.agent.id to it.status },
-                live.actors.values.map { it.id to it.sit }).hashCode().toLong()
-            "holo" -> hashOf(office.agents.map { it.agent.id to it.status },
-                office.doneCount, office.failCount, now / 1000).hashCode().toLong()
-            "shelf" -> hashOf(office.projects.map { it.id to it.name }).hashCode().toLong()
-            "vending" -> (now / 500)
-            else -> 0L
+        val sig = when (s.key) {
+            "server" -> "srv|" + office.builds.joinToString(";") {
+                "${it.runNumber}:${it.conclusion}" } + "|${now / 800}"
+            "board" -> "brd|$live.planTitle|" + live.planRows.joinToString(";") {
+                "${it.title}:${it.status}" } + "|" +
+                office.tasks.joinToString(";") { "${it.id}:${it.status}" } +
+                "|${office.doneCount}:${office.failCount}"
+            "feed", "feed2" -> "feed|" + office.events.take(8).joinToString(";") {
+                "${it.time}:${it.text}" } + "|${now / 800}"
+            "meeting" -> "mtg|$live.discussions|$live.apkAlert|" +
+                office.agents.joinToString(";") { "${it.agent.id}:${it.status}" } +
+                "|" + live.actors.values.joinToString(";") { "${it.id}:${it.sit}" }
+            "holo" -> "holo|" + office.agents.joinToString(";") {
+                "${it.agent.id}:${it.status}" } + "|${office.doneCount}:${office.failCount}|${now / 1000}"
+            "shelf" -> "shelf|" + office.projects.joinToString(";") { "${it.id}:${it.name}" }
+            "vending" -> "ven|${now / 500}"
+            else -> {
+                // desk monitor — seated agent nearest this desk
+                val desk = s.key.removePrefix("mon:").toIntOrNull()
+                val f = desk?.let { OfficeMap.furniture.getOrNull(it) }
+                val near = f?.let { ff ->
+                    val cx = ff.x + ff.w / 2f; val cy = ff.y + ff.h / 2f
+                    live.actors.values.filter { it.sit }.minByOrNull {
+                        val dx = it.x - cx; val dy = it.y - cy
+                        dx * dx + dy * dy
+                    }
+                }
+                val oa = near?.let { a -> office.agents.firstOrNull { it.agent.id == a.id } }
+                "mon|${oa?.agent?.id}:${oa?.status}:${oa?.task?.title}"
+            }
         }
+        val h = sig.hashCode().toLong()
         if (h == s.hash) continue
         s.hash = h
-        val (c) = Canvas(s.bmp)
+        val c = Canvas(s.bmp)
         when (s.key) {
             "server" -> paintServerRack(c, s.bmp.width, s.bmp.height, live, now)
             "board" -> paintPlanBoard(c, s.bmp.width, s.bmp.height, live)

@@ -441,7 +441,6 @@ private val MAP_W = ObliqueArt.MAP_W
 private val MAP_H = ObliqueArt.MAP_H
 
 @Composable
-@Composable
 private fun OfficeZoomButton(icon: androidx.compose.ui.graphics.vector.ImageVector,
                              desc: String, onClick: () -> Unit) {
     Box(
