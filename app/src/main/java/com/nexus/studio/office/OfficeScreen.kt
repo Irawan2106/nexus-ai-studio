@@ -845,6 +845,11 @@ private fun DrawScope.drawAgentOverlay(
         val pipColor = officeStatusColor(oa.status)
         drawRoundRect(pipColor, Offset(fx - 5f, headY - 4f), Size(10f, 4f),
             cornerRadius = androidx.compose.ui.geometry.CornerRadius(2f))
+        // archetype accent ring at the feet — per-agent identity at a glance
+        val accent = Color(oa.archetype.accent)
+        drawOval(accent.copy(alpha = 0.55f * d.alpha),
+            topLeft = Offset(fx - 15f, fy - 3f), size = Size(30f, 8f),
+            style = Stroke(width = 1.3f))
         // thinking agents get a floating "?" — real state, not decoration
         if (d.pose == OfficeArt.Pose.THINK && !reducedMotion) {
             val bob = kotlin.math.round(kotlin.math.sin(now / 300.0) * 1.5).toFloat()
@@ -864,9 +869,15 @@ private fun DrawScope.drawAgentOverlay(
             val tw = tm.measure(label, style).size.width
             val lx = fx - tw / 2f
             val ly = headY - 22f
+            drawCircle(accent.copy(alpha = d.alpha), radius = 2.4f,
+                center = Offset(lx - 6f, ly + 4.5f))
             drawRoundRect(NexusColors.Surface.copy(alpha = 0.85f),
                 Offset(lx - 3f, ly - 1f), Size(tw + 6f, 11f),
                 cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f))
+            drawRoundRect(accent.copy(alpha = 0.6f * d.alpha),
+                Offset(lx - 3f, ly - 1f), Size(tw + 6f, 11f),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3f),
+                style = Stroke(width = 1f))
             drawLabel(tm, label, Offset(lx, ly - 0.5f), style)
         }
 
@@ -1288,6 +1299,9 @@ private fun AgentPickRow(oa: OfficeAgent, onOpenAgent: (OfficeAgent) -> Unit) {
         .clickable { onOpenAgent(oa) }
         .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).clip(CircleShape)
+            .background(Color(oa.archetype.accent)))
+        Spacer(Modifier.width(8.dp))
         Column(Modifier.weight(1f)) {
             Text(oa.agent.name, fontWeight = FontWeight.SemiBold,
                 color = NexusColors.TextPrimary)
@@ -1328,8 +1342,14 @@ private fun FurnSheetBody(
             if (occupant != null) {
                 NexusCard {
                     SheetTag("PENGHUNI")
-                    Text("${occupant.agent.name} · ${occupant.status.label}",
-                        fontWeight = FontWeight.SemiBold, color = NexusColors.TextPrimary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.size(10.dp).clip(CircleShape)
+                            .background(Color(occupant.archetype.accent)))
+                        Spacer(Modifier.width(8.dp))
+                        Text("${occupant.agent.name} · ${occupant.status.label}",
+                            fontWeight = FontWeight.SemiBold,
+                            color = NexusColors.TextPrimary)
+                    }
                     occupant.task?.let {
                         Text(it.title.take(60), style = MaterialTheme.typography.bodySmall,
                             color = NexusColors.TextSecondary)
@@ -1591,22 +1611,7 @@ private fun RoomSheetBody(
     } else {
         Spacer(Modifier.height(6.dp))
         occupants.forEach { oa ->
-            Row(Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(10.dp))
-                .background(NexusColors.Background)
-                .border(1.dp, NexusColors.Border, RoundedCornerShape(10.dp))
-                .clickable { onOpenAgent(oa) }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(oa.agent.name, fontWeight = FontWeight.SemiBold,
-                        color = NexusColors.TextPrimary)
-                    Text("${oa.archetype.job} · ${oa.status.label}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = NexusColors.TextSecondary)
-                }
-                NexusStatusIndicator(officeNexusStatus(oa.status))
-            }
+            AgentPickRow(oa, onOpenAgent)
             Spacer(Modifier.height(6.dp))
         }
     }
@@ -1835,9 +1840,16 @@ private fun OfficeTaskStrip(
                         Text(t.title, style = MaterialTheme.typography.bodySmall,
                             color = NexusColors.TextPrimary, maxLines = 1,
                             fontWeight = FontWeight.SemiBold)
-                        Text("${agentName(t.agentId)} · ${t.status}",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = sc, maxLines = 1)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            agents.firstOrNull { it.agent.id == t.agentId }?.let { oa ->
+                                Box(Modifier.size(6.dp).clip(CircleShape)
+                                    .background(Color(oa.archetype.accent)))
+                                Spacer(Modifier.width(4.dp))
+                            }
+                            Text("${agentName(t.agentId)} · ${t.status}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = sc, maxLines = 1)
+                        }
                         if (t.status == "running") {
                             Spacer(Modifier.height(4.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1870,8 +1882,11 @@ private fun AgentDetailSheet(
         containerColor = NexusColors.Surface) {
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.size(12.dp).clip(CircleShape)
+                    .background(Color(oa.archetype.accent)))
+                Spacer(Modifier.width(10.dp))
                 Column(Modifier.weight(1f)) {
-                    Text(oa.archetype.label, color = NexusColors.Primary,
+                    Text(oa.archetype.label, color = Color(oa.archetype.accent),
                         fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                     Text(oa.archetype.job, style = MaterialTheme.typography.bodySmall,
                         color = NexusColors.TextSecondary)

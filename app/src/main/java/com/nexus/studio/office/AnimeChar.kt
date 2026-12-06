@@ -23,7 +23,7 @@ object AnimeChar {
     enum class Pose {
         STAND, SIT, WALK_A, WALK_B,
         TYPE, THINK, TALK, MEET, CELEBRATE, FAIL,
-        SLEEP, READ, COFFEE, PHONE, GAME, STRETCH, BLINK
+        SLEEP, READ, COFFEE, PHONE, GAME, STRETCH, BLINK, WORK
     }
 
     /** Map the shared office pose enum onto sprite variants. */
@@ -387,6 +387,14 @@ object AnimeChar {
                 c.ell(CX + 40, armY + 16, 12f, 26f, P.shirt)
                 c.ell(CX - 30, armY + 40, 10f, 9f, P.skin)
                 c.ell(CX + 30, armY + 40, 10f, 9f, P.skin)
+            }
+            Pose.WORK -> { // standing work — arms low, hands on a held tool
+                c.ell(CX - 52, armY + 12, 13f, 28f, P.shirt)
+                c.ell(CX + 52, armY + 12, 13f, 28f, P.shirt)
+                c.ell(CX - 30, armY + 32, 10f, 9f, P.skin)
+                c.ell(CX + 30, armY + 32, 10f, 9f, P.skin)
+                c.rr(CX - 9, armY + 24, 18f, 13f, 3f, rgb("#8A93A8"))
+                c.rr(CX - 9, armY + 24, 18f, 4f, 3f, rgb("#D5DCE8"))
             }
             Pose.FAIL -> {
                 c.ell(CX - 58, armY + 14, 13f, 30f, P.shirt)

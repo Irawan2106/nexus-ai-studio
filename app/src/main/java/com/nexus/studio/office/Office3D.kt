@@ -373,6 +373,21 @@ private fun createAgentSprite(
         lastBitmap = firstBmp, lastPose = AnimeChar.Pose.STAND)
 }
 
+/** World z for a seated agent: if it sits at the south side of a desk or
+ *  table, slide the sprite just behind the furniture's front face so the
+ *  desktop occludes the legs — believable "sitting at a desk" depth without
+ *  a real y-sort pass (Filament depth does the occlusion). */
+private fun deskTuckZ(wx: Float, wz: Float): Float {
+    for (f in OfficeMap.furniture) {
+        if (f.kind != OfficeMap.FurnKind.DESK && f.kind != OfficeMap.FurnKind.TABLE) continue
+        val zFace = wZ(f.y + f.h)                    // south face of the top
+        if (wz <= zFace - 0.04f || wz > zFace + WT * 1.6f) continue
+        if (wx < wX(f.x) - 0.25f || wx > wX(f.x + f.w) + 0.25f) continue
+        return zFace - 0.10f
+    }
+    return wz
+}
+
 /** Per-frame agent update — position interpolation + pose + billboard yaw. */
 private fun updateAgentFrame(s: AgentSprite, live: LiveState, now: Long) {
     val office = live.office ?: return
@@ -387,7 +402,18 @@ private fun updateAgentFrame(s: AgentSprite, live: LiveState, now: Long) {
 
     // pose → sprite bitmap
     val op = pickPose(oa, a, now, live.reducedMotion, live.discussions)
-    val pose = AnimeChar.poseOf(op)
+    var pose = AnimeChar.poseOf(op)
+    // standing busy agents would otherwise reuse the neutral idle frame —
+    // give them a work pose keyed off the real office status (pickPose only
+    // emits TYPE_* when the actor is flagged seated)
+    if (pose == AnimeChar.Pose.STAND && !a.moving && oa.status.isBusy) {
+        val alt = !live.reducedMotion && (now / 550) % 2 == 0L
+        pose = when (oa.status) {
+            OfficeStatus.CODING -> if (alt) AnimeChar.Pose.WORK else AnimeChar.Pose.TYPE
+            OfficeStatus.RESEARCHING -> AnimeChar.Pose.READ
+            else -> if (alt) AnimeChar.Pose.TYPE else AnimeChar.Pose.WORK
+        }
+    }
     val seated = pose in SEATED_POSES
     if (pose != s.lastPose) {
         val bmp = AnimeChar.bitmap(oa.archetype, oa.agent.id, pose)
@@ -406,14 +432,19 @@ private fun updateAgentFrame(s: AgentSprite, live: LiveState, now: Long) {
         OfficeArt.Pose.FAIL -> dy = sin(now / 45.0).toFloat() * 0.03f
         else -> {}
     }
-    // plane is centered on its node — lift so feet rest on the floor
+    // plane is centered on its node — lift so feet rest on the floor;
+    // seated sprites sit lower so shoes/shins meet the floor/seat plane
     val planeH = if (seated) 1.02f else 1.38f
-    val centerY = (if (a.sit || seated) 0.42f else 0.02f) + planeH * 0.46f + dy
-    s.sprite.position = Position(wX(rx), centerY, wZ(ry))
+    val centerY = (if (a.sit || seated) 0.12f else 0.02f) + planeH * 0.46f + dy
+    // seated at a desk/table: tuck the sprite just behind the furniture's
+    // front face so the desktop occludes the legs — the 3D equivalent of
+    // y-sorting a character behind a desk in the old 2.5D pass
+    val sz = if (seated) deskTuckZ(wX(rx), wZ(ry)) else wZ(ry)
+    s.sprite.position = Position(wX(rx), centerY, sz)
     s.shadow.position = Position(wX(rx), 0.012f, wZ(ry))
     s.shadow.scale = Float3(if (seated) 0.8f else 1f, 1f, 1f)
-    s.label.position = Position(wX(rx), centerY + 1.35f, wZ(ry))
-    s.bubble.position = Position(wX(rx), centerY + 1.7f, wZ(ry))
+    s.label.position = Position(wX(rx), centerY + 1.35f, sz)
+    s.bubble.position = Position(wX(rx), centerY + 1.7f, sz)
 
     // billboard yaw toward camera (plane front = +Z)
     val dx = live.cameraPos.x - s.sprite.position.x
@@ -1058,7 +1089,7 @@ private fun buildOffice(engine: Engine, ml: MaterialLoader): Built {
     // ---------- lights ----------
     val main = LightNode(engine, LightManager.Type.DIRECTIONAL) {
         color(1f, 0.96f, 0.9f)
-        intensity(120_000f)
+        intensity(220_000f)
         direction(0.35f, -1f, 0.45f)
         castShadows(false)
     }
@@ -1067,8 +1098,8 @@ private fun buildOffice(engine: Engine, ml: MaterialLoader): Built {
         position(wX(7.5f), 2.4f, wZ(7.5f))
         val c = srgbToLinear(0xFFFB923C.toInt())
         color(c[0], c[1], c[2])
-        intensityCandela(14f)
-        falloff(7f)
+        intensityCandela(30f)
+        falloff(8f)
         castShadows(false)
     }.also { nodes += it }
     // cool pool meeting room
@@ -1076,8 +1107,8 @@ private fun buildOffice(engine: Engine, ml: MaterialLoader): Built {
         position(wX(21.5f), 2.4f, wZ(7.5f))
         val c = srgbToLinear(0xFF4ADE80.toInt())
         color(c[0], c[1], c[2])
-        intensityCandela(14f)
-        falloff(7f)
+        intensityCandela(30f)
+        falloff(8f)
         castShadows(false)
     }.also { nodes += it }
     // doorway accent
@@ -1085,8 +1116,16 @@ private fun buildOffice(engine: Engine, ml: MaterialLoader): Built {
         position(wX(15f), 2.2f, wZ(7.5f))
         val c = srgbToLinear(0xFFFBBF24.toInt())
         color(c[0], c[1], c[2])
-        intensityCandela(8f)
-        falloff(5f)
+        intensityCandela(18f)
+        falloff(6f)
+        castShadows(false)
+    }.also { nodes += it }
+    // neutral fill so furniture reads even at grazing angles
+    LightNode(engine, LightManager.Type.POINT) {
+        position(0f, 4.5f, 0f)
+        color(0.55f, 0.62f, 0.75f)
+        intensityCandela(20f)
+        falloff(14f)
         castShadows(false)
     }.also { nodes += it }
 

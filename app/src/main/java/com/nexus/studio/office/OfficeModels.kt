@@ -29,15 +29,16 @@ enum class OfficeStatus {
     }
 }
 
-/** Office characters — one per agent family + generic overflow agents. */
-enum class Archetype(val label: String, val job: String) {
-    GEMINI("GEMINI", "CHIEF MANAGER"),
-    OPENCODE("OPENCODE", "SOFTWARE DEVELOPER"),
-    DEVIN("DEVIN", "AI ENGINEER"),
-    GROQ("GROQ", "RESEARCHER"),
-    KILO("KILO", "AI ANALYST"),
-    HERMES("HERMES", "AI ASSISTANT"),
-    GENERIC("AGENT", "TEAM MEMBER");
+/** Office characters — one per agent family + generic overflow agents.
+ *  [accent] is an ARGB int (same convention as OfficeMap.Room.accent). */
+enum class Archetype(val label: String, val job: String, val accent: Int) {
+    GEMINI("GEMINI", "CHIEF MANAGER", 0xFF4D8DFF.toInt()),
+    OPENCODE("OPENCODE", "SOFTWARE DEVELOPER", 0xFF4ADE80.toInt()),
+    DEVIN("DEVIN", "AI ENGINEER", 0xFFFFA94D.toInt()),
+    GROQ("GROQ", "RESEARCHER", 0xFFF87171.toInt()),
+    KILO("KILO", "AI ANALYST", 0xFF9D6BFF.toInt()),
+    HERMES("HERMES", "AI ASSISTANT", 0xFF14B8A6.toInt()),
+    GENERIC("AGENT", "TEAM MEMBER", 0xFF94A3B8.toInt());
 
     companion object {
         fun of(agent: AgentProfile): Archetype {
