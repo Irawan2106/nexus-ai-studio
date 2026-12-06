@@ -11,3 +11,4 @@ app/debug.keystore
 godot/.godot/
 godot/android/
 godot/exportedAARs/
+app/src/main/assets/data.pck

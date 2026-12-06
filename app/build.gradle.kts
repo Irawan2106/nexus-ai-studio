@@ -85,30 +85,25 @@ dependencies {
     implementation(libs.retrofit.converter.gson)
     implementation(libs.okhttp)
 
-    // Godot 3D office (embedded engine). The project AARs are exported by
-    // the exportGodotProject task below (CI only — needs GODOT_BIN).
+    // Godot 3D office (embedded engine). The project ships as data.pck in
+    // assets, exported by exportGodotProject below (CI only — needs
+    // GODOT_BIN). The engine AAR finds data.pck automatically.
     implementation(libs.godot.android.lib)
-    implementation(files(fileTree("../godot/exportedAARs") {
-        include("**/*.jar", "**/*.aar")
-    }))
-    implementation(files(fileTree("../godot/exportedAARs/aar_deps") {
-        include("**/*.jar", "**/*.aar")
-    }))
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.core.splashscreen)
 }
 
-// Export the embedded Godot project to AARs. Only runs when GODOT_BIN is
+// Export the embedded Godot project to data.pck. Only runs when GODOT_BIN is
 // set (GitHub Actions installs the headless editor + export templates).
 val godotBin = System.getenv("GODOT_BIN") ?: ""
 tasks.register<Exec>("exportGodotProject") {
     onlyIf { godotBin.isNotEmpty() }
     description = "Export godot/ project to Android AARs"
-    doFirst { rootProject.file("godot/exportedAARs").mkdirs() }
+    doFirst { file("src/main/assets").mkdirs() }
     workingDir = rootProject.file("godot")
     executable = godotBin
-    args("--headless", "--import", "--install-android-build-template",
-        "--export-release", "Android AAR",
-        "exportedAARs/nexus_office.aar")
+    args("--headless", "--import",
+        "--export-pack", "Android PCK",
+        "../app/src/main/assets/data.pck")
 }
 tasks.named("preBuild") { dependsOn("exportGodotProject") }
