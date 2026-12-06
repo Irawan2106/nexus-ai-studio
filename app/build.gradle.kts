@@ -88,8 +88,12 @@ dependencies {
     // Godot 3D office (embedded engine). The project AARs are exported by
     // the exportGodotProject task below (CI only — needs GODOT_BIN).
     implementation(libs.godot.android.lib)
-    implementation(fileTree(dir = "../godot/exportedAARs", include = ["**/*.jar", "**/*.aar"]))
-    implementation(fileTree(dir = "../godot/exportedAARs/aar_deps", include = ["**/*.jar", "**/*.aar"]))
+    implementation(files(fileTree("../godot/exportedAARs") {
+        include("**/*.jar", "**/*.aar")
+    }))
+    implementation(files(fileTree("../godot/exportedAARs/aar_deps") {
+        include("**/*.jar", "**/*.aar")
+    }))
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.core.splashscreen)
 }
