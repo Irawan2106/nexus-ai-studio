@@ -195,7 +195,12 @@ object ObliqueArt {
             if (x % 8 == (band * 3 + 1) % 8)
                 c.drawRect(X + 0.5f, Y + 0.5f, X + 1.5f, Y + ART - 0.5f, paint)
         }
-        c.rectArt(X + ART - 2, Y + ART - 2, 1.4f, 1.4f, accent)
+        // sparse zone-accent inlay — occasional corner tick only, so the
+        // floor stays clean wood instead of a dotted grid
+        if (h2(x, y, 5) % 7 == 0) {
+            val a = (accent and 0x00FFFFFF) or (110 shl 24)
+            c.rectArt(X + ART - 2, Y + ART - 2, 1.6f, 1.6f, a)
+        }
     }
 
     private fun zoneRoom(ch: Char): String = when (ch) {
