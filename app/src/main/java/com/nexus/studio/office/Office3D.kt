@@ -354,12 +354,13 @@ private fun createAgentSprite(
 ): AgentSprite {
     val arch = oa.archetype
     val id = oa.agent.id
-    // sprite: 1.05m wide, ~1.4m tall standing
+    // sprite: ~1.15m wide, ~1.5m tall standing — big enough to read at
+    // office-camera distance
     val firstBmp = AnimeChar.bitmap(arch, id, AnimeChar.Pose.STAND)
     val sprite = ImageNode(
         materialLoader = materialLoader,
         bitmap = firstBmp,
-        size = Size(1.05f, 1.38f, 0f),
+        size = Size(1.15f, 1.5f, 0f),
     ).apply {
         name = "agent:$id"
         isHittable = true
@@ -450,20 +451,30 @@ private fun updateAgentFrame(s: AgentSprite, live: LiveState, now: Long) {
             s.sprite.bitmap = bmp
             s.lastBitmap = bmp
         }
-        s.sprite.scale = Float3(1f, if (seated) 0.74f else 1f, 1f)
+        // no y-squash: the SIT/SLEEP bitmaps already draw folded legs —
+        // scaling the whole quad flattened heads and bodies ("gepeng")
+        s.sprite.scale = Float3(1f, 1f, 1f)
         s.lastPose = pose
     }
 
-    // idle life: celebration hop / fail shiver (cheap, mirrors 2D)
+    // per-frame life: the pose bitmaps only swap on state changes, so add
+    // procedural motion or every idle/sitting agent looks frozen
     var dy = 0f
-    if (!live.reducedMotion) when (op) {
-        OfficeArt.Pose.CELEBRATE -> dy = -kotlin.math.abs(sin(now / 160.0)).toFloat() * 0.12f
-        OfficeArt.Pose.FAIL -> dy = sin(now / 45.0).toFloat() * 0.03f
-        else -> {}
+    if (!live.reducedMotion) {
+        dy = when {
+            a.moving -> kotlin.math.abs(sin(now / 110.0)).toFloat() * 0.05f
+            seated -> sin(now / 650.0).toFloat() * 0.012f
+            else -> sin(now / 600.0).toFloat() * 0.014f
+        }
+        when (op) {
+            OfficeArt.Pose.CELEBRATE -> dy -= kotlin.math.abs(sin(now / 160.0)).toFloat() * 0.12f
+            OfficeArt.Pose.FAIL -> dy += sin(now / 45.0).toFloat() * 0.03f
+            else -> {}
+        }
     }
     // plane is centered on its node — lift so feet rest on the floor;
     // seated sprites sit lower so shoes/shins meet the floor/seat plane
-    val planeH = if (seated) 1.02f else 1.38f
+    val planeH = if (seated) 1.1f else 1.5f
     val centerY = (if (a.sit || seated) 0.12f else 0.02f) + planeH * 0.46f + dy
     // seated at a desk/table: tuck the sprite just behind the furniture's
     // front face so the desktop occludes the legs — the 3D equivalent of
