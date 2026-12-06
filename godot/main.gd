@@ -9,6 +9,12 @@ const WOOD_COL := Color(0.28, 0.17, 0.09)
 const SCREEN_COL := Color(0.15, 0.55, 0.9)
 const SERVER_COL := Color(0.08, 0.09, 0.11)
 
+const CHARACTERS := [
+	"res://characters/AvatarSample_A.vrm",
+	"res://characters/AvatarSample_B.vrm",
+	"res://characters/AvatarSample_C.vrm",
+]
+
 var agents: Array[Node3D] = []
 var agent_phase: Array[float] = []
 
@@ -30,8 +36,8 @@ func _process(delta: float) -> void:
 	var t := Time.get_ticks_msec() / 1000.0
 	for i in range(agents.size()):
 		var a: Node3D = agents[i]
-		# idle bob + tiny sway
-		a.position.y = 0.55 + sin(t * 2.0 + agent_phase[i]) * 0.03
+		# idle bob + tiny sway (VRM pivot is at the feet)
+		a.position.y = sin(t * 2.0 + agent_phase[i]) * 0.03
 		a.rotation.y = sin(t * 0.7 + agent_phase[i]) * 0.15
 
 # ---------- helpers ----------
@@ -157,58 +163,28 @@ func _build_server_rack(p: Vector3) -> void:
 				1.8 if on else 0.8)
 
 func _build_agents() -> void:
-	# 7 agent slots at desks — capsule bodies + head sphere, distinct colors
-	var cols := [
-		Color(0.85, 0.85, 0.9),  # Gemini — silver/suit
-		Color(1.0, 0.55, 0.15),  # Devin — orange hoodie
-		Color(0.6, 0.35, 0.95),  # OpenCode — purple
-		Color(1.0, 0.35, 0.7),   # Kilo — pink idol
-		Color(0.55, 0.45, 0.3),  # Hermes — earth tone
-		Color(0.3, 0.5, 0.9),    # Groq — blue lab
-		Color(0.7, 0.85, 0.3),   # generic — green
-	]
+	# 7 agent slots at desks — VRM anime characters, cycled through CHARACTERS
 	for row in range(2):
 		for col in range(4):
 			var idx := row * 4 + col
-			if idx >= cols.size():
+			if idx >= 7:
 				break
 			var x := (col - 1.5) * 3.4 + 0.9   # beside each desk
 			var z := (row - 0.5) * 5.5 - 1.0 + 0.4
-			var ag := _make_agent(cols[idx], idx)
-			ag.position = Vector3(x, 0.55, z)
+			var ag := _make_character(CHARACTERS[idx % CHARACTERS.size()], idx)
+			if ag == null:
+				continue
+			ag.position = Vector3(x, 0.0, z)
 			add_child(ag)
 			agents.append(ag)
 			agent_phase.append(idx * 1.7)
 
-func _make_agent(col: Color, idx: int) -> Node3D:
-	var root := Node3D.new()
-	# body capsule
-	var body := MeshInstance3D.new()
-	var cap := CapsuleMesh.new()
-	cap.radius = 0.22
-	cap.height = 0.6
-	body.mesh = cap
-	body.material_override = _mat(col)
-	body.position.y = 0.35
-	root.add_child(body)
-	# head sphere
-	var head := MeshInstance3D.new()
-	var sm := SphereMesh.new()
-	sm.radius = 0.2
-	sm.height = 0.4
-	head.mesh = sm
-	var skin := Color(1.0, 0.85, 0.7)
-	head.material_override = _mat(skin)
-	head.position.y = 0.78
-	root.add_child(head)
-	# hair cap — slightly bigger flattened sphere on top, agent-colored darker
-	var hair := MeshInstance3D.new()
-	var hm := SphereMesh.new()
-	hm.radius = 0.21
-	hm.height = 0.3
-	hair.mesh = hm
-	hair.material_override = _mat(col.darkened(0.35))
-	hair.position.y = 0.88
-	hair.scale = Vector3(1.0, 0.7, 1.0)
-	root.add_child(hair)
-	return root
+func _make_character(path: String, idx: int) -> Node3D:
+	var ps: PackedScene = load(path)
+	if ps == null:
+		printerr("VRM load failed: ", path)
+		return null
+	var model: Node3D = ps.instantiate()
+	# VRM samples are ~1.5 units tall; scale slightly down to match desk height
+	model.scale = Vector3.ONE * 0.9
+	return model
