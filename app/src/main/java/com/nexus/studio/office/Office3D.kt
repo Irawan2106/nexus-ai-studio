@@ -189,6 +189,12 @@ fun Office3DView(
     DisposableEffect(Unit) {
         onDispose {
             live.dead = true
+            // Stop the frame callback FIRST — every other DisposableEffect
+            // (engine, scene, view, nodes) tears down Filament objects, and
+            // any commit that lands in between panics in libfilament-jni.
+            // sceneView.destroy() removes the Choreographer callback and is
+            // idempotent, so the later AndroidView onRelease is a no-op.
+            runCatching { sceneViewHolder[0]?.destroy() }
             runCatching { sceneViewHolder[0]?.clearChildNodes() }
             childNodes.forEach { runCatching { it.destroy() } }
             childNodes.clear()
