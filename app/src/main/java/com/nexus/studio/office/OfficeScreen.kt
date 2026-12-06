@@ -437,8 +437,8 @@ private fun OfficeBarButton(label: String, icon: androidx.compose.ui.graphics.ve
 
 // ================= MAP =================
 
-private val MAP_W = ObliqueArt.MAP_W
-private val MAP_H = ObliqueArt.MAP_H
+private val MAP_W = IsoArt.MAP_W
+private val MAP_H = IsoArt.MAP_H
 
 @Composable
 private fun OfficeMapView(
@@ -460,11 +460,11 @@ private fun OfficeMapView(
     val sheet = remember {
         runCatching {
             ctx.assets.open("kenney_chars.png").use { BitmapFactory.decodeStream(it) }
-                ?.asImageBitmap()?.also { ObliqueArt.sheet = it }
+                ?.asImageBitmap()?.also { IsoArt.sheet = it }
         }.getOrNull()
     }
-    val mapImg = remember { ObliqueArt.renderMap() }
-    val mapFull = remember { ObliqueArt.renderMapFull() }
+    val mapImg = remember { IsoArt.renderMap() }
+    val mapFull = remember { IsoArt.renderMapFull() }
     val tm = rememberTextMeasurer()
     var viewSize by remember { mutableStateOf(IntSize.Zero) }
     var camScale by remember { mutableFloatStateOf(initialZoom) }
@@ -488,8 +488,8 @@ private fun OfficeMapView(
         val fit = min(viewSize.width / MAP_W.toFloat(),
             viewSize.height / MAP_H.toFloat())
         val s = fit * camScale
-        camOffset = Offset(s * (MAP_W / 2f - ObliqueArt.footX(a.x)),
-            s * (MAP_H / 2f - ObliqueArt.footY(a.y)))
+        camOffset = Offset(s * (MAP_W / 2f - IsoArt.footX(a.x, a.y)),
+            s * (MAP_H / 2f - IsoArt.footY(a.x, a.y)))
     }
 
     // focus camera on the inspected room's center (once per selection)
@@ -500,8 +500,8 @@ private fun OfficeMapView(
         val fit = min(viewSize.width / MAP_W.toFloat(),
             viewSize.height / MAP_H.toFloat())
         val s = fit * camScale
-        val wx = ObliqueArt.tileX(r.cx.toFloat()) + ObliqueArt.TILE_PX / 2f
-        val wy = ObliqueArt.tileY(r.cy.toFloat()) + ObliqueArt.TILE_PX / 2f
+        val wx = IsoArt.X(r.cx.toFloat() + 0.5f, r.cy.toFloat() + 0.5f)
+        val wy = IsoArt.Y(r.cx.toFloat() + 0.5f, r.cy.toFloat() + 0.5f)
         camOffset = Offset(s * (MAP_W / 2f - wx), s * (MAP_H / 2f - wy))
     }
 
@@ -619,17 +619,20 @@ private fun LaunchedEffectTicker(perfMode: Boolean, onTick: () -> Unit) {
  *  the furniture bodies stay baked in the cached sprites. */
 private fun DrawScope.drawAmbient(now: Long, reducedMotion: Boolean) {
     for (f in OfficeMap.furniture) {
-        val x0 = ObliqueArt.tileX(f.x.toFloat()); val y0 = ObliqueArt.tileY(f.y.toFloat())
-        val w = f.w * ObliqueArt.TILE_PX; val h = f.h * ObliqueArt.TILE_PX
+        val u0 = f.x.toFloat(); val v0 = f.y.toFloat()
+        val u1 = u0 + f.w; val v1 = v0 + f.h
+        val h = IsoArt.heightOf(f)
         when (f.kind) {
             OfficeMap.FurnKind.SERVER -> {
+                // LED dots scattered across the rack face blink on/off
                 val n = f.w * f.h * 3
                 for (i in 0 until n) {
                     val on = ((now / 380 + (i * 7 + f.x * 3).toLong()) % 5) < 2
-                    val dx = x0 + 8 + ((i * 37) % (w - 20).toInt().coerceAtLeast(8))
-                    val dy = y0 + 10 + ((i * 53) % (h - 24).toInt().coerceAtLeast(8))
+                    val uu = u0 + 0.2f + ((i * 37) % 90) / 100f * (f.w - 0.4f).coerceAtLeast(0.5f)
+                    val vv = v0 + 0.2f + ((i * 53) % 90) / 100f * (f.h - 0.4f).coerceAtLeast(0.5f)
                     drawCircle(if (on) Color(0xFF2BE66C) else Color(0xFF33404F),
-                        radius = 2.4f, center = Offset(dx.toFloat(), dy.toFloat()))
+                        radius = 2.2f,
+                        center = Offset(IsoArt.X(uu, vv), IsoArt.Y(uu, vv)))
                 }
             }
             OfficeMap.FurnKind.NEON -> {
@@ -639,27 +642,51 @@ private fun DrawScope.drawAmbient(now: Long, reducedMotion: Boolean) {
                     val drop = if (((now / 97 + f.x.toLong()) % 23) == 0L) -0.12 else 0.0
                     (base + drop).toFloat().coerceIn(0f, 0.5f)
                 }
-                drawRect(Color(acc).copy(alpha = flick),
-                    Offset(x0 - 3f, y0 + h / 2 - 6f), Size(w + 6f, 12f))
+                val horizontal = f.w >= f.h
+                if (horizontal) {
+                    val vv = (v0 + v1) / 2f
+                    drawLine(Color(acc).copy(alpha = flick),
+                        Offset(IsoArt.X(u0 + 0.2f, vv), IsoArt.Y(u0 + 0.2f, vv)),
+                        Offset(IsoArt.X(u1 - 0.2f, vv), IsoArt.Y(u1 - 0.2f, vv)),
+                        strokeWidth = 7f)
+                    drawLine(Color.White.copy(alpha = flick * 0.7f),
+                        Offset(IsoArt.X(u0 + 0.2f, vv), IsoArt.Y(u0 + 0.2f, vv)),
+                        Offset(IsoArt.X(u1 - 0.2f, vv), IsoArt.Y(u1 - 0.2f, vv)),
+                        strokeWidth = 1.6f)
+                } else {
+                    val uu = (u0 + u1) / 2f
+                    drawLine(Color(acc).copy(alpha = flick),
+                        Offset(IsoArt.X(uu, v0 + 0.2f), IsoArt.Y(uu, v0 + 0.2f)),
+                        Offset(IsoArt.X(uu, v1 - 0.2f), IsoArt.Y(uu, v1 - 0.2f)),
+                        strokeWidth = 7f)
+                    drawLine(Color.White.copy(alpha = flick * 0.7f),
+                        Offset(IsoArt.X(uu, v0 + 0.2f), IsoArt.Y(uu, v0 + 0.2f)),
+                        Offset(IsoArt.X(uu, v1 - 0.2f), IsoArt.Y(uu, v1 - 0.2f)),
+                        strokeWidth = 1.6f)
+                }
             }
             OfficeMap.FurnKind.FOUNTAIN -> {
-                val cx = x0 + w / 2; val cy = y0 + h / 2
+                val cx = IsoArt.X((u0 + u1) / 2f, (v0 + v1) / 2f)
+                val cy = IsoArt.Y((u0 + u1) / 2f, (v0 + v1) / 2f)
                 for (i in 0 until 4) {
                     val t = now / 300.0 + i * 1.7
-                    val dx = cx + kotlin.math.sin(t).toFloat() * w * 0.22f
-                    val dy = cy - 6 - (((now / 500 + i * 3L) % 4).toFloat()) * 4f -
-                        kotlin.math.cos(t).toFloat() * 3f
+                    val dx = cx + kotlin.math.sin(t).toFloat() * 9f
+                    val dy = cy - h * 0.6f -
+                        (((now / 500 + i * 3L) % 4).toFloat()) * 3f -
+                        kotlin.math.cos(t).toFloat() * 2.5f
                     drawCircle(Color(0xFFBFE9FF).copy(alpha = 0.8f),
                         radius = 2f, center = Offset(dx, dy))
                 }
             }
             OfficeMap.FurnKind.DESK -> {
                 // monitor glow pulse — sells "powered on" workstations
-                val cx = x0 + w / 2
+                val cu = u0 + (u1 - u0) / 2f
+                val cv = v0 + (v1 - v0) * 0.3f
+                val cx = IsoArt.X(cu, cv); val cy = IsoArt.Y(cu, cv, h)
                 val pulse = if (reducedMotion) 0.10f else
                     0.08f + 0.05f * kotlin.math.sin(now / 900.0 + f.x).toFloat()
                 drawCircle(Color(0xFF46A0E8).copy(alpha = pulse),
-                    radius = w * 0.55f, center = Offset(cx, y0 + 12f))
+                    radius = 16f, center = Offset(cx, cy - 4f))
             }
             else -> {}
         }
@@ -685,8 +712,8 @@ private fun DrawScope.drawRoomLabels(tm: androidx.compose.ui.text.TextMeasurer,
         val label = r.name
         val wpx = tm.measure(label, style).size.width
         drawLabel(tm, label,
-            Offset(ObliqueArt.tileX(r.cx.toFloat()) + ObliqueArt.TILE_PX / 2f - wpx / 2f,
-                ObliqueArt.tileY(r.innerY.toFloat()) + 6f),
+            Offset(IsoArt.X(r.cx.toFloat() + 0.5f, r.innerY.toFloat() + 1.2f) - wpx / 2f,
+                IsoArt.Y(r.cx.toFloat() + 0.5f, r.innerY.toFloat() + 1.2f) - 4f),
             style)
     }
 }
@@ -698,19 +725,20 @@ private fun DrawScope.drawLights(now: Long, reducedMotion: Boolean) {
         val flicker = if (reducedMotion) 1f else
             0.92f + 0.08f * kotlin.math.sin(now / 700f + l.x)
         val c = Color(l.color)
-        val r = l.radius * ObliqueArt.TILE_PX
-        drawCircle(
+        val r = l.radius * 24f
+        val lx = IsoArt.X(l.x, l.y); val ly = IsoArt.Y(l.x, l.y)
+        drawOval(
             brush = Brush.radialGradient(
                 colors = listOf(c.copy(alpha = 0.16f * flicker), Color.Transparent),
-                center = Offset(ObliqueArt.tileX(l.x), ObliqueArt.tileY(l.y)),
+                center = Offset(lx, ly),
                 radius = r,
             ),
-            radius = r,
-            center = Offset(ObliqueArt.tileX(l.x), ObliqueArt.tileY(l.y)),
+            topLeft = Offset(lx - r, ly - r * 0.5f),
+            size = Size(r * 2f, r),
         )
         // small bright bulb core at each fixture point
         drawCircle(c.copy(alpha = 0.5f * flicker), radius = 2.2f,
-            center = Offset(ObliqueArt.tileX(l.x), ObliqueArt.tileY(l.y)))
+            center = Offset(lx, ly))
     }
 }
 
@@ -757,9 +785,11 @@ private fun DrawScope.drawPlanBoard(
     tm: androidx.compose.ui.text.TextMeasurer,
     title: String, rows: List<PlanRow>, s: Float,
 ) {
-    val w = 7.0f * ObliqueArt.TILE_PX
-    val x0 = ObliqueArt.tileX(OfficeMap.boardPos.first) + ObliqueArt.TILE_PX / 2f - w / 2f
-    val y0 = ObliqueArt.tileY(15f) + 2f
+    val w = 180f
+    val bx = IsoArt.X(OfficeMap.boardPos.first, OfficeMap.boardPos.second + 0.4f)
+    val by = IsoArt.Y(OfficeMap.boardPos.first, OfficeMap.boardPos.second + 0.4f) - 92f
+    val x0 = bx - w / 2f
+    val y0 = by
     val shown = rows.take(6)
     val rowH = 8.5f
     val h = 11f + shown.size * rowH + 3f
@@ -802,8 +832,8 @@ private fun DrawScope.drawApkAlert(
 ) {
     val mon = OfficeMap.furniture.firstOrNull {
         it.kind == OfficeMap.FurnKind.SCREEN && it.room == "exec" } ?: return
-    val cx = ObliqueArt.tileX(mon.x + mon.w / 2f) + ObliqueArt.TILE_PX / 2f
-    val cy = ObliqueArt.tileY(mon.y.toFloat()) - 14f
+    val (mx, my) = IsoArt.topPoint(mon)
+    val cx = mx; val cy = my - 30f
     val pulse = 1f + 0.14f * kotlin.math.sin(now / 280.0).toFloat()
     val r = 10f * pulse
     drawCircle(NexusColors.Primary.copy(alpha = 0.22f), radius = r * 1.9f,
@@ -835,10 +865,10 @@ private fun DrawScope.drawConnectors(
         if (e.kind != EventKind.ASSIGN && e.kind != EventKind.START &&
             e.kind != EventKind.DONE && e.kind != EventKind.FAIL) continue
         val a = actors[e.agentId] ?: continue
-        val x1 = ObliqueArt.tileX(OfficeMap.boardPos.first) + ObliqueArt.TILE_PX / 2f
-        val y1 = ObliqueArt.tileY(OfficeMap.boardPos.second.toFloat())
-        val x2 = ObliqueArt.footX(a.x)
-        val y2 = ObliqueArt.footY(a.y) - ObliqueArt.AGENT_SIZE * 0.55f
+        val bx = IsoArt.X(OfficeMap.boardPos.first, OfficeMap.boardPos.second + 0.4f)
+        val by = IsoArt.Y(OfficeMap.boardPos.first, OfficeMap.boardPos.second + 0.4f) - 60f
+        val x2 = IsoArt.footX(a.x, a.y)
+        val y2 = IsoArt.footY(a.x, a.y) - IsoArt.AGENT_SIZE * 0.7f
         val t = (age / 2600f).coerceIn(0f, 1f)
         val alpha = (1f - t) * 0.8f
         val color = when (e.kind) {
@@ -846,6 +876,7 @@ private fun DrawScope.drawConnectors(
             EventKind.DONE -> NexusColors.Success
             else -> NexusColors.Primary
         }.copy(alpha = alpha)
+        val x1 = bx; val y1 = by
         drawLine(color, Offset(x1, y1), Offset(x2, y2),
             strokeWidth = 1.5f, pathEffect = null)
         // travelling dot
@@ -863,18 +894,16 @@ private data class AgentDraw(
     val fx: Float, val fy: Float, val alpha: Float,
 )
 
-/** Dark slate silhouette used for the pseudo-3D side face drawn behind
- *  each furniture sprite (offset copy = fake extrusion). */
-private val extrudeFilter = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
-    0.10f, 0.00f, 0.05f, 0f, 5f,
-    0.09f, 0.00f, 0.05f, 0f, 4f,
-    0.13f, 0.02f, 0.10f, 0f, 9f,
-    0f, 0f, 0f, 1f, 0f)))
+/** Poses the Kenney spritesheet can actually show (idle + walk frames).
+ *  Everything else falls back to dedicated PixelArt pose sprites. */
+private val KENNEY_POSES = setOf(
+    OfficeArt.Pose.STAND, OfficeArt.Pose.IDLE_A, OfficeArt.Pose.IDLE_B,
+    OfficeArt.Pose.BLINK, OfficeArt.Pose.WALK_A, OfficeArt.Pose.WALK_B)
 
 /** Depth key for the y-sorted world pass: furniture sorts by footprint
  *  bottom edge, agents by foot position. */
 private fun Any.worldDepth(): Float = when (this) {
-    is OfficeMap.Furniture -> (y + h) * ObliqueArt.TILE_PX.toFloat()
+    is OfficeMap.Furniture -> IsoArt.depthOf(this)
     is AgentDraw -> fy
     else -> 0f
 }
@@ -894,7 +923,7 @@ private fun DrawScope.drawAgents(
         val rx = a.fx + (a.x - a.fx) * t
         val ry = a.fy + (a.y - a.fy) * t
         val pose = pickPose(oa, a, now, reducedMotion, discussions)
-        var fx = ObliqueArt.footX(rx); var fy = ObliqueArt.footY(ry)
+        var fx = IsoArt.footX(rx, ry); var fy = IsoArt.footY(rx, ry)
         if (!reducedMotion) when (pose) {
             // celebration hop + fail shiver sell the state without new art
             OfficeArt.Pose.CELEBRATE ->
@@ -916,28 +945,24 @@ private fun DrawScope.drawAgents(
     for (f in OfficeMap.furniture) if (!OfficeArt.isFlatDecal(f.kind)) world += f
     draws.forEach { world += it }
     world.sortWith(compareBy({ it.worldDepth() }, { if (it is AgentDraw) 1 else 0 }))
-    val sheet = ObliqueArt.sheet
+    val sheet = IsoArt.sheet
     for (it in world) when (it) {
         is OfficeMap.Furniture -> {
-            val img = ObliqueArt.furnitureBitmap(it)
-            val ox = ObliqueArt.tileX(it.x.toFloat()).toInt()
-            val oy = ObliqueArt.tileY(it.y.toFloat()).toInt()
-            val sz = IntSize(it.w * ObliqueArt.TILE_PX, it.h * ObliqueArt.TILE_PX)
-            // pseudo-extrusion: dark side-face silhouette offset down-right
-            // sells height without a real 3D pass
-            drawImage(img, dstOffset = IntOffset(ox + 9, oy + 13), dstSize = sz,
-                colorFilter = extrudeFilter, filterQuality = FilterQuality.Low)
+            val (img, org) = IsoArt.furnitureBitmap(it)
             drawImage(img,
-                dstOffset = IntOffset(ox, oy),
-                dstSize = sz,
-                filterQuality = FilterQuality.Low)
+                dstOffset = IntOffset(org.x.toInt(), org.y.toInt()),
+                filterQuality = FilterQuality.Medium)
         }
         is AgentDraw -> {
-            if (sheet == null) continue
-            val size = ObliqueArt.AGENT_SIZE.toFloat()
+            val size = IsoArt.AGENT_SIZE.toFloat()
             // soft contact shadow grounds the sprite on the floor
             drawOval(color = Color.Black.copy(alpha = 0.35f * it.alpha),
                 topLeft = Offset(it.fx - 15f, it.fy - 5f), size = Size(30f, 7f))
+            // per-agent identity ring — archetype accent under the feet
+            val accent = Color(IsoArt.agentAccent(it.oa.archetype, it.oa.agent.id))
+            drawOval(color = accent.copy(alpha = 0.55f * it.alpha),
+                topLeft = Offset(it.fx - 17f, it.fy - 6.5f), size = Size(34f, 9f),
+                style = Stroke(width = 1.6f))
             // status-tinted glow pool under the agent — night-ops light
             val glow = when (it.oa.status) {
                 OfficeStatus.WORKING, OfficeStatus.CODING -> Color(0xFF38D6FF)
@@ -959,23 +984,39 @@ private fun DrawScope.drawAgents(
                     topLeft = Offset(it.fx - gr, it.fy - 8f - gr * 0.55f),
                     size = Size(gr * 2f, gr * 1.1f))
             }
-            val row = ObliqueArt.agentRow(it.pose, now, reducedMotion)
-            val col = ObliqueArt.agentCol(it.a.dir)
-            val ci = ObliqueArt.charIndex(it.oa.archetype, it.oa.agent.id)
             val gray = if (it.oa.status == OfficeStatus.OFFLINE)
                 ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
                     0.299f, 0.587f, 0.114f, 0f, 0f,
                     0.299f, 0.587f, 0.114f, 0f, 0f,
                     0.299f, 0.587f, 0.114f, 0f, 0f,
                     0f, 0f, 0f, 1f, 0f))) else null
-            drawImage(sheet,
-                srcOffset = IntOffset(col * ObliqueArt.CELL, (ci * 3 + row) * ObliqueArt.CELL),
-                srcSize = IntSize(ObliqueArt.CELL, ObliqueArt.CELL),
-                dstOffset = IntOffset((it.fx - size / 2f).toInt(),
-                    (it.fy - size + 4f).toInt()),
-                dstSize = IntSize(size.toInt(), size.toInt()),
-                alpha = it.alpha, colorFilter = gray,
-                filterQuality = FilterQuality.Low)
+            // Kenney sheet covers locomotion + idle; dedicated pose art
+            // (PixelArt chibi) covers work/think/sit/act states
+            val kenneyPose = it.pose in KENNEY_POSES
+            if (kenneyPose && sheet != null) {
+                val row = IsoArt.agentRow(it.pose, now, reducedMotion)
+                val col = IsoArt.agentCol(it.a.dir)
+                val ci = IsoArt.charIndex(it.oa.archetype, it.oa.agent.id)
+                drawImage(sheet,
+                    srcOffset = IntOffset(col * IsoArt.CELL, (ci * 3 + row) * IsoArt.CELL),
+                    srcSize = IntSize(IsoArt.CELL, IsoArt.CELL),
+                    dstOffset = IntOffset((it.fx - size / 2f).toInt(),
+                        (it.fy - size + 4f).toInt()),
+                    dstSize = IntSize(size.toInt(), size.toInt()),
+                    alpha = it.alpha, colorFilter = gray,
+                    filterQuality = FilterQuality.Low)
+            } else {
+                val spr = OfficeArt.agentSprite(it.oa.archetype, it.pose,
+                    it.a.dir, it.oa.agent.id)
+                val pw = size * 0.72f
+                val ph = pw * 1.5f
+                drawImage(spr,
+                    dstOffset = IntOffset((it.fx - pw / 2f).toInt(),
+                        (it.fy - ph + 3f).toInt()),
+                    dstSize = IntSize(pw.toInt(), ph.toInt()),
+                    alpha = it.alpha, colorFilter = gray,
+                    filterQuality = FilterQuality.Low)
+            }
         }
     }
 
@@ -991,7 +1032,7 @@ private fun DrawScope.drawAgentOverlay(
 ) {
     val oa = d.oa; val a = d.a
     val fx = d.fx; val fy = d.fy
-    val headY = fy - ObliqueArt.AGENT_SIZE
+    val headY = fy - IsoArt.AGENT_SIZE
     run {
         // status pip above head
         val pipColor = officeStatusColor(oa.status)
@@ -1262,13 +1303,13 @@ private fun hitAgent(
     var best: OfficeAgent? = null; var bestD = Float.MAX_VALUE
     for (oa in agents) {
         val a = actors[oa.agent.id] ?: continue
-        val fx = ObliqueArt.footX(a.x); val fy = ObliqueArt.footY(a.y)
-        val half = ObliqueArt.AGENT_SIZE * 0.34f
+        val fx = IsoArt.footX(a.x, a.y); val fy = IsoArt.footY(a.x, a.y)
+        val half = IsoArt.AGENT_SIZE * 0.34f
         if (wx in (fx - half)..(fx + half) &&
-            wy in (fy - ObliqueArt.AGENT_SIZE)..(fy + 10f)) {
+            wy in (fy - IsoArt.AGENT_SIZE)..(fy + 10f)) {
             val d = (wx - fx) * (wx - fx) +
-                (wy - (fy - ObliqueArt.AGENT_SIZE * 0.5f)) *
-                (wy - (fy - ObliqueArt.AGENT_SIZE * 0.5f))
+                (wy - (fy - IsoArt.AGENT_SIZE * 0.5f)) *
+                (wy - (fy - IsoArt.AGENT_SIZE * 0.5f))
             if (d < bestD) { bestD = d; best = oa }
         }
     }
@@ -1298,20 +1339,16 @@ private fun worldTap(
 
 /** Furniture first (smallest sprite wins), then room floor / plaza. */
 private fun hitObject(wx: Float, wy: Float): InspectTarget? {
+    val (u, v) = IsoArt.worldToTile(wx, wy)
     var best: OfficeMap.Furniture? = null; var bestArea = Int.MAX_VALUE
     for (f in OfficeMap.furniture) {
-        val x0 = ObliqueArt.tileX(f.x.toFloat())
-        val y0 = ObliqueArt.tileY(f.y.toFloat())
-        val x1 = ObliqueArt.tileX((f.x + f.w).toFloat())
-        val y1 = ObliqueArt.tileY((f.y + f.h).toFloat())
-        if (wx >= x0 && wx < x1 && wy >= y0 && wy < y1) {
+        if (u >= f.x && u < f.x + f.w && v >= f.y && v < f.y + f.h) {
             val area = f.w * f.h
             if (area < bestArea) { bestArea = area; best = f }
         }
     }
     if (best != null) return InspectTarget.Furniture(best)
-    val (txf, tyf) = ObliqueArt.worldToTile(wx, wy)
-    val tx = txf.toInt(); val ty = tyf.toInt()
+    val tx = u.toInt(); val ty = v.toInt()
     OfficeMap.roomAt(tx, ty)?.let { return InspectTarget.Room(it) }
     if (OfficeMap.isPlaza(tx, ty)) return InspectTarget.Room(null)
     return null
