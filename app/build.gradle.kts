@@ -104,6 +104,7 @@ val godotBin = System.getenv("GODOT_BIN") ?: ""
 tasks.register<Exec>("exportGodotProject") {
     onlyIf { godotBin.isNotEmpty() }
     description = "Export godot/ project to Android AARs"
+    doFirst { rootProject.file("godot/exportedAARs").mkdirs() }
     workingDir = rootProject.file("godot")
     executable = godotBin
     args("--headless", "--import", "--install-android-build-template",
