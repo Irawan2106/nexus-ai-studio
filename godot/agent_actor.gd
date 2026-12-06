@@ -66,6 +66,7 @@ static func spawn(agent_id_: int, name_: String):
 	return a
 
 func _ready() -> void:
+	visible = false
 	var ps: PackedScene = load(CHARACTERS[agent_id % CHARACTERS.size()])
 	if ps == null:
 		push_error("VRM load failed for agent %d" % agent_id)
@@ -133,6 +134,7 @@ func set_snapshot(d: Dictionary, _now: float) -> void:
 	to_pos = Vector3(nx * TS - MAP_W * TS * 0.5, 0.0, ny * TS - MAP_H * TS * 0.5)
 	if not initialized:
 		initialized = true
+		visible = true
 		cur_pos = to_pos
 		from_pos = to_pos
 		position = cur_pos
