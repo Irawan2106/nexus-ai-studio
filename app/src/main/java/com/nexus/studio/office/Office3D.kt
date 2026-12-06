@@ -380,9 +380,9 @@ private fun createAgentSprite(
 private fun deskTuckZ(wx: Float, wz: Float): Float {
     for (f in OfficeMap.furniture) {
         if (f.kind != OfficeMap.FurnKind.DESK && f.kind != OfficeMap.FurnKind.TABLE) continue
-        val zFace = wZ(f.y + f.h)                    // south face of the top
+        val zFace = wZ((f.y + f.h).toFloat())          // south face of the top
         if (wz <= zFace - 0.04f || wz > zFace + WT * 1.6f) continue
-        if (wx < wX(f.x) - 0.25f || wx > wX(f.x + f.w) + 0.25f) continue
+        if (wx < wX(f.x.toFloat()) - 0.25f || wx > wX((f.x + f.w).toFloat()) + 0.25f) continue
         return zFace - 0.10f
     }
     return wz
