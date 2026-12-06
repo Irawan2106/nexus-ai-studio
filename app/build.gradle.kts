@@ -15,6 +15,10 @@ android {
         // Auto-bump per CI build via GitHub run number; "2.0" for local builds.
         versionName = System.getenv("GITHUB_RUN_NUMBER")?.let { "2.0.$it" } ?: "2.0"
 
+        // Ship only arm64 — the Godot engine AAR bundles 4 ABIs (~300 MB
+        // APK otherwise); every supported device is arm64-v8a.
+        ndk { abiFilters += "arm64-v8a" }
+
         // Godot projects use hidden asset dirs (.godot/) — don't let aapt
         // strip them from the APK.
         aaptOptions {
