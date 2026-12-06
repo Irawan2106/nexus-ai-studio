@@ -8,7 +8,7 @@ config_version=5
 config/name="NexusOffice"
 run/main_scene="res://main.tscn"
 config/icon="res://icon.svg"
-config/features=PackedStringArray("4.7", "Mobile")
+config/features=PackedStringArray("4.7", "GL Compatibility")
 boot_splash/show_image=false
 
 [display]
@@ -21,7 +21,7 @@ pointing/android/enable_pan_and_scale_gestures=true
 
 [rendering]
 
-renderer/rendering_method="mobile"
-renderer/rendering_method.mobile="mobile"
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 environment/defaults/default_clear_color=Color(0.02, 0.03, 0.05, 1)
