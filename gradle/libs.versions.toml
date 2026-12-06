@@ -19,6 +19,7 @@ coroutines = "1.9.0"
 junit = "4.13.2"
 fragment = "1.9.1"
 coreSplashscreen = "1.2.0"
+sceneview = "2.3.0"
 
 [libraries]
 # Gradle plugin classpath (used by build-logic, compileOnly there)
@@ -62,6 +63,9 @@ junit = { group = "junit", name = "junit", version.ref = "junit" }
 
 androidx-fragment-ktx = { group = "androidx.fragment", name = "fragment-ktx", version.ref = "fragment" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version.ref = "coreSplashscreen" }
+
+# 3D office renderer (Filament)
+sceneview = { group = "io.github.sceneview", name = "sceneview", version.ref = "sceneview" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

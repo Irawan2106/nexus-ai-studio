@@ -84,4 +84,7 @@ dependencies {
 
     implementation(libs.androidx.fragment.ktx)
     implementation(libs.androidx.core.splashscreen)
+
+    // 3D office scene (Filament via SceneView)
+    implementation(libs.sceneview)
 }

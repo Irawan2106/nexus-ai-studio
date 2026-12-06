@@ -149,15 +149,12 @@ class OfficeEngine {
         const val MAX_EVENTS = 60
         private val ACTIVE_TASK = setOf("pending", "assigned", "running", "waiting", "reviewing")
 
-        /** Which themed room an agent belongs to. */
+        /** Which room an agent belongs to (2-room office: dev + meeting). */
         fun homeRoomFor(a: AgentProfile): String = when (Archetype.of(a)) {
-            Archetype.GEMINI -> "exec"
-            Archetype.OPENCODE -> "dev"
-            Archetype.DEVIN -> "eng"
-            Archetype.GROQ -> "research"
-            Archetype.KILO -> "display"
-            Archetype.HERMES -> "lounge"
-            Archetype.GENERIC -> "plaza"
+            Archetype.GEMINI -> "meeting"   // chief runs meetings
+            Archetype.KILO -> "meeting"     // analyst watches the big screen
+            Archetype.HERMES -> "meeting"   // coordinator floats between rooms
+            else -> "dev"                   // builders live at the desks
         }
     }
 }

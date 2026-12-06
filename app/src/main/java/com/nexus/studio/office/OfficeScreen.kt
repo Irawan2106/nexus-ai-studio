@@ -168,7 +168,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
     if (isLandscape) {
         // fullscreen office: no scaffold bars, everything overlays the map
         Box(Modifier.fillMaxSize().background(NexusColors.Background)) {
-            OfficeMapView(
+            Office3DView(
                 office = office, actors = actors,
                 showLabels = ovm.showLabels,
                 showRoomLabels = ovm.showRoomLabels,
@@ -233,7 +233,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
             )
 
             Box(Modifier.weight(1f).fillMaxWidth()) {
-                OfficeMapView(
+                Office3DView(
                     office = office, actors = actors,
                     showLabels = ovm.showLabels,
                     showRoomLabels = ovm.showRoomLabels,
@@ -355,7 +355,7 @@ fun OfficeScreen(vm: NexusViewModel, ovm: OfficeViewModel, nav: NavHostControlle
                     apkPopup = false
                     ovm.markApkNotified(unnotifiedApk.map { it.second.id })
                     OfficeMap.furniture.firstOrNull {
-                        it.kind == OfficeMap.FurnKind.SCREEN && it.room == "exec"
+                        it.kind == OfficeMap.FurnKind.SCREEN && it.room == "meeting"
                     }?.let { inspect = InspectTarget.Furniture(it) }
                 })
             },
@@ -441,157 +441,6 @@ private val MAP_W = ObliqueArt.MAP_W
 private val MAP_H = ObliqueArt.MAP_H
 
 @Composable
-private fun OfficeMapView(
-    office: OfficeState, actors: Map<Long, ActorState>,
-    showLabels: Boolean, showRoomLabels: Boolean = true,
-    reducedMotion: Boolean, perfMode: Boolean,
-    initialZoom: Float = 1f,
-    tickMs: Int = 120, discussions: Map<Long, String> = emptyMap(),
-    planTitle: String? = null, planRows: List<PlanRow> = emptyList(),
-    emotes: Map<Long, Pair<String, Long>> = emptyMap(),
-    apkAlert: Int = 0,
-    controlsLift: Dp = 10.dp,
-    focusAgentId: Long? = null, focusRoomId: String? = null,
-    onAgentClick: (OfficeAgent) -> Unit,
-    onInspect: (InspectTarget) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val ctx = LocalContext.current
-    val sheet = remember {
-        runCatching {
-            ctx.assets.open("kenney_chars.png").use { BitmapFactory.decodeStream(it) }
-                ?.asImageBitmap()?.also { ObliqueArt.sheet = it }
-        }.getOrNull()
-    }
-    val mapImg = remember { ObliqueArt.renderMap() }
-    val mapFull = remember { ObliqueArt.renderMapFull() }
-    val tm = rememberTextMeasurer()
-    var viewSize by remember { mutableStateOf(IntSize.Zero) }
-    var camScale by remember { mutableFloatStateOf(initialZoom) }
-    var camOffset by remember { mutableStateOf(Offset.Zero) }
-    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-
-    // ~60fps redraw; actor positions interpolate between 120ms logic ticks
-    LaunchedEffectTicker(perfMode) { nowMs = System.currentTimeMillis() }
-
-    val latestAgents by rememberUpdatedState(office.agents)
-    val latestActors by rememberUpdatedState(actors)
-    val latestView by rememberUpdatedState(viewSize)
-    val latestScale by rememberUpdatedState(camScale)
-    val latestOffset by rememberUpdatedState(camOffset)
-
-    // focus camera on the selected agent (once per selection, not every tick)
-    androidx.compose.runtime.LaunchedEffect(focusAgentId) {
-        val id = focusAgentId ?: return@LaunchedEffect
-        val a = latestActors[id] ?: return@LaunchedEffect
-        if (viewSize.width == 0) return@LaunchedEffect
-        val fit = min(viewSize.width / MAP_W.toFloat(),
-            viewSize.height / MAP_H.toFloat())
-        val s = fit * camScale
-        camOffset = Offset(s * (MAP_W / 2f - ObliqueArt.footX(a.x)),
-            s * (MAP_H / 2f - ObliqueArt.footY(a.y)))
-    }
-
-    // focus camera on the inspected room's center (once per selection)
-    androidx.compose.runtime.LaunchedEffect(focusRoomId) {
-        val rid = focusRoomId ?: return@LaunchedEffect
-        val r = OfficeMap.room(rid) ?: return@LaunchedEffect
-        if (viewSize.width == 0) return@LaunchedEffect
-        val fit = min(viewSize.width / MAP_W.toFloat(),
-            viewSize.height / MAP_H.toFloat())
-        val s = fit * camScale
-        val wx = ObliqueArt.tileX(r.cx.toFloat()) + ObliqueArt.TILE_PX / 2f
-        val wy = ObliqueArt.tileY(r.cy.toFloat()) + ObliqueArt.TILE_PX / 2f
-        camOffset = Offset(s * (MAP_W / 2f - wx), s * (MAP_H / 2f - wy))
-    }
-
-    BoxWithConstraints(modifier.onSizeChanged { viewSize = it }) {
-        Canvas(
-            Modifier.fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTransformGestures { _, pan, zoom, _ ->
-                        camScale = (camScale * zoom).coerceIn(0.5f, 5f)
-                        camOffset += pan
-                    }
-                }
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onTap = { tap ->
-                            val oa = hitAgent(tap, latestView, latestScale, latestOffset,
-                                latestAgents, latestActors)
-                            if (oa != null) onAgentClick(oa)
-                            else worldTap(tap, latestView, latestScale, latestOffset)
-                                ?.let { (wx, wy) -> hitObject(wx, wy)?.let(onInspect) }
-                        },
-                        onDoubleTap = {
-                            camScale = (camScale * 1.7f).coerceIn(0.5f, 5f)
-                        },
-                    )
-                }
-        ) {
-            if (viewSize.width == 0) return@Canvas
-            val fit = min(size.width / MAP_W.toFloat(), size.height / MAP_H.toFloat())
-            val s = fit * camScale
-            val baseX = (size.width - MAP_W * s) / 2f + camOffset.x
-            val baseY = (size.height - MAP_H * s) / 2f + camOffset.y
-
-            withTransform({
-                translate(baseX, baseY)
-                scale(s, s, pivot = Offset.Zero)
-            }) {
-                drawImage(mapImg, dstSize = IntSize(MAP_W, MAP_H),
-                    filterQuality = FilterQuality.None)
-                drawLights(nowMs, reducedMotion)
-                drawAmbient(nowMs, reducedMotion)
-                if (showRoomLabels) drawRoomLabels(tm, s)
-                if (planTitle != null && planRows.isNotEmpty())
-                    drawPlanBoard(tm, planTitle, planRows, s)
-                if (apkAlert > 0) drawApkAlert(tm, nowMs, s, apkAlert)
-                drawConnectors(office.events, actors, nowMs, s)
-                drawAgents(office.agents, actors, office.events, nowMs, reducedMotion,
-                    showLabels, tm, s, tickMs, discussions, emotes)
-                // cinematic vignette — darkens edges so light pools and
-                // agents carry the frame (night-ops grade)
-                drawRect(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color.Transparent,
-                            Color(0x6605070C)),
-                        center = Offset(MAP_W / 2f, MAP_H / 2f),
-                        radius = maxOf(MAP_W, MAP_H) * 0.72f),
-                    size = Size(MAP_W.toFloat(), MAP_H.toFloat()))
-            }
-        }
-
-        // mini-map: live overview of the whole HQ, bottom-left corner
-        Image(
-            bitmap = mapFull, contentDescription = "Peta kantor",
-            contentScale = ContentScale.FillBounds,
-            modifier = Modifier.align(Alignment.BottomStart)
-                .padding(start = 10.dp, bottom = controlsLift + 46.dp)
-                .size(width = 128.dp, height = 82.dp)
-                .clip(RoundedCornerShape(8.dp))
-                .background(NexusColors.Surface.copy(alpha = 0.88f))
-                .border(1.dp, NexusColors.Border, RoundedCornerShape(8.dp)),
-        )
-
-        // zoom controls
-        Column(
-            Modifier.align(Alignment.BottomEnd).padding(bottom = controlsLift, end = 10.dp, top = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            OfficeZoomButton(Icons.Default.Add, "Zoom in") {
-                camScale = (camScale * 1.3f).coerceIn(0.5f, 5f)
-            }
-            OfficeZoomButton(Icons.Default.Remove, "Zoom out") {
-                camScale = (camScale / 1.3f).coerceIn(0.5f, 5f)
-            }
-            OfficeZoomButton(Icons.Default.Refresh, "Reset view") {
-                camScale = initialZoom; camOffset = Offset.Zero
-            }
-        }
-    }
-}
-
 @Composable
 private fun OfficeZoomButton(icon: androidx.compose.ui.graphics.vector.ImageVector,
                              desc: String, onClick: () -> Unit) {
@@ -716,7 +565,7 @@ private fun DrawScope.drawLights(now: Long, reducedMotion: Boolean) {
 
 // ================= PLAN BOARD (meeting room screen) =================
 
-private data class PlanRow(val title: String, val status: String, val agent: String)
+data class PlanRow(val title: String, val status: String, val agent: String)
 
 /** Live stage rows for the executing command, joined with real task state. */
 private fun planRowsOf(cmd: OfficeCommand, office: OfficeState): List<PlanRow> {
@@ -801,7 +650,7 @@ private fun DrawScope.drawApkAlert(
     tm: androidx.compose.ui.text.TextMeasurer, now: Long, s: Float, count: Int,
 ) {
     val mon = OfficeMap.furniture.firstOrNull {
-        it.kind == OfficeMap.FurnKind.SCREEN && it.room == "exec" } ?: return
+        it.kind == OfficeMap.FurnKind.SCREEN && it.room == "meeting" } ?: return
     val cx = ObliqueArt.tileX(mon.x + mon.w / 2f) + ObliqueArt.TILE_PX / 2f
     val cy = ObliqueArt.tileY(mon.y.toFloat()) - 14f
     val pulse = 1f + 0.14f * kotlin.math.sin(now / 280.0).toFloat()
@@ -1149,7 +998,7 @@ private fun bubbleFor(
     return e.text.take(30) to color
 }
 
-private fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
+fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
                      reducedMotion: Boolean,
                      discussions: Map<Long, String> = emptyMap()): OfficeArt.Pose {
     if (reducedMotion) {
@@ -1223,7 +1072,7 @@ private fun pickPose(oa: OfficeAgent, a: ActorState, now: Long,
 }
 
 /** Notification bubble text+color for an ambient idle activity. */
-private fun actBubble(act: IdleAct, now: Long): Pair<String, Color> = when (act) {
+fun actBubble(act: IdleAct, now: Long): Pair<String, Color> = when (act) {
     IdleAct.COFFEE -> "☕ ngopi" to Color(0xFFFBBF24)
     IdleAct.SLEEP -> "😴 zZz…" to Color(0xFF94A3B8)
     IdleAct.GAME -> "🎮 main game" to Color(0xFFA78BFA)
@@ -1278,7 +1127,7 @@ private fun hitAgent(
 // ================= MAP OBJECT INSPECT =================
 
 /** What the user tapped on the map that isn't an agent. */
-private sealed interface InspectTarget {
+sealed interface InspectTarget {
     data class Furniture(val f: OfficeMap.Furniture) : InspectTarget
     /** room == null means the open CENTRAL HALL floor. */
     data class Room(val room: OfficeMap.Room?) : InspectTarget
@@ -1562,7 +1411,7 @@ private fun FurnSheetBody(
         }
         // ---- monitor: CEO screen shows ready APKs; others show comms ----
         OfficeMap.FurnKind.SCREEN -> {
-            if (f.room == "exec") {
+            if (f.room == "meeting") {
                 ApksPanel(office, vm)
             } else {
             Spacer(Modifier.height(10.dp))
@@ -1785,6 +1634,14 @@ private fun RoomSheetBody(
             Spacer(Modifier.height(10.dp))
             com.nexus.studio.ui.NexusPrimaryButton("Buka Projects",
                 { onOpenRoute("projects") }, modifier = Modifier.fillMaxWidth())
+        }
+        "dev" -> {
+            Spacer(Modifier.height(10.dp))
+            com.nexus.studio.ui.NexusPrimaryButton("Buka Task Board",
+                { onOpenRoute("tasks") }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(6.dp))
+            com.nexus.studio.ui.NexusSecondaryButton("Buka Agents",
+                { onOpenRoute("agents") }, modifier = Modifier.fillMaxWidth())
         }
         "meeting" -> {
             Spacer(Modifier.height(10.dp))
