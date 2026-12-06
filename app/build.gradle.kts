@@ -106,7 +106,8 @@ tasks.register<Exec>("exportGodotProject") {
     description = "Export godot/ project to Android AARs"
     workingDir = rootProject.file("godot")
     executable = godotBin
-    args("--headless", "--export-release", "Android AAR",
+    args("--headless", "--import", "--install-android-build-template",
+        "--export-release", "Android AAR",
         "exportedAARs/nexus_office.aar")
 }
 tasks.named("preBuild") { dependsOn("exportGodotProject") }
