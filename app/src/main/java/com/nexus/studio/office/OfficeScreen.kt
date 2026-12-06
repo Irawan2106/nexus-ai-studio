@@ -542,6 +542,15 @@ private fun OfficeMapView(
                 drawConnectors(office.events, actors, nowMs, s)
                 drawAgents(office.agents, actors, office.events, nowMs, reducedMotion,
                     showLabels, tm, s, tickMs, discussions, emotes)
+                // cinematic vignette — darkens edges so light pools and
+                // agents carry the frame (night-ops grade)
+                drawRect(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.Transparent,
+                            Color(0x6605070C)),
+                        center = Offset(MAP_W / 2f, MAP_H / 2f),
+                        radius = maxOf(MAP_W, MAP_H) * 0.72f),
+                    size = Size(MAP_W.toFloat(), MAP_H.toFloat()))
             }
         }
 
@@ -846,6 +855,14 @@ private data class AgentDraw(
     val fx: Float, val fy: Float, val alpha: Float,
 )
 
+/** Dark slate silhouette used for the pseudo-3D side face drawn behind
+ *  each furniture sprite (offset copy = fake extrusion). */
+private val extrudeFilter = ColorFilter.colorMatrix(ColorMatrix(floatArrayOf(
+    0.10f, 0.00f, 0.05f, 0f, 5f,
+    0.09f, 0.00f, 0.05f, 0f, 4f,
+    0.13f, 0.02f, 0.10f, 0f, 9f,
+    0f, 0f, 0f, 1f, 0f)))
+
 /** Depth key for the y-sorted world pass: furniture sorts by footprint
  *  bottom edge, agents by foot position. */
 private fun Any.worldDepth(): Float = when (this) {
@@ -894,10 +911,17 @@ private fun DrawScope.drawAgents(
     val sheet = ObliqueArt.sheet
     for (it in world) when (it) {
         is OfficeMap.Furniture -> {
-            drawImage(ObliqueArt.furnitureBitmap(it),
-                dstOffset = IntOffset(ObliqueArt.tileX(it.x.toFloat()).toInt(),
-                    ObliqueArt.tileY(it.y.toFloat()).toInt()),
-                dstSize = IntSize(it.w * ObliqueArt.TILE_PX, it.h * ObliqueArt.TILE_PX),
+            val img = ObliqueArt.furnitureBitmap(it)
+            val ox = ObliqueArt.tileX(it.x.toFloat()).toInt()
+            val oy = ObliqueArt.tileY(it.y.toFloat()).toInt()
+            val sz = IntSize(it.w * ObliqueArt.TILE_PX, it.h * ObliqueArt.TILE_PX)
+            // pseudo-extrusion: dark side-face silhouette offset down-right
+            // sells height without a real 3D pass
+            drawImage(img, dstOffset = IntOffset(ox + 9, oy + 13), dstSize = sz,
+                colorFilter = extrudeFilter, filterQuality = FilterQuality.Low)
+            drawImage(img,
+                dstOffset = IntOffset(ox, oy),
+                dstSize = sz,
                 filterQuality = FilterQuality.Low)
         }
         is AgentDraw -> {
